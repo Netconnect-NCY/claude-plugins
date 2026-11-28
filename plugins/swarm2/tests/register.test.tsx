@@ -1028,3 +1028,83 @@ test('CI and delivery: an older server without ci, train or ci_queue draws the p
   await paneHas(ui, /⛭|CI /, false)
   await ui.unmount()
 })
+
+test('lifecycle: an active run shows its stage, progress, detail and elapsed time; a waiting one what it waits for and what comes next', async ($, on) => {
+  const at = (s: number) => new Date(Date.now() - s * 1000).toISOString()
+  const runs = [
+    controlRun({ lifecycle: { stage: 'coding', detail: 'claude-opus-5-5, attempt 2/3, 1 worker', since: at(252) } }),
+    controlRun({ run_id: '22222222-dddd-4ddd-8ddd-dddddddddddd', status: 'queued', phase: 'queued', workers: [],
+      lifecycle: { stage: 'waiting_for_dependency', detail: 'waiting for 1 dependency, 1 waiting: pr:12 merged (waiting)', since: at(30),
+        next: 'starts when every dependency is met' } }),
+  ]
+  engine(on, { control: { ...CONTROL, runs }, status: EMPTY_STATUS })
+  await $.session.start({ cwd: '/', surface: 'terminal', isInteractive: true })
+  await command($, 'swarm2')
+  const ui = await $.ui.mount({ ...PANE, surface: 'terminal', props: { ...PANE.props, bodyColumns: 200 } })
+  await has(ui, /⚙ coding ▰▰▱▱▱▱▱▱ · claude-opus-5-5, attempt 2\/3, 1 worker · 4m1\ds$/)
+  await has(ui, /⧗ waiting for dependencies · waiting for 1 dependency, 1 waiting: pr:12 merged \(waiting\) · 3\ds$/)
+  await has(ui, /↳ starts when every dependency is met$/)
+  await ui.unmount()
+})
+
+test('lifecycle: merged runs still deploying stay listed first among the finished runs, with deploy detail and next; capacity sums the deploys', async ($, on) => {
+  const at = (s: number) => new Date(Date.now() - s * 1000).toISOString()
+  const done = { status: 'succeeded', phase: 'done', workers: [], merge_status: 'merged' }
+  const runs = [
+    // nine finished runs newer than the deploying ones: the deploying ones are still listed, every one of them
+    ...Array.from({ length: 9 }, (_, i) => controlRun({ ...done, run_id: `0000000${i}-eeee-4eee-8eee-eeeeeeeeeeee`,
+      lifecycle: { stage: 'deployed', detail: 'deployed to dev via Bunnyshell, revision 1a2b3c4', since: at(10) } })),
+    controlRun({ ...done, run_id: '11111111-ffff-4fff-8fff-ffffffffffff',
+      lifecycle: { stage: 'deploying', detail: 'deploy to prod via Bunnyshell, pipeline running', since: at(125),
+        next: 'then the health check of prod · https://bunnyshell.example/pipelines/7' },
+      deploy: { target: 'prod', status: 'deploying', provider: 'bunnyshell', observed: false, started_at: at(120), finished_at: null, revision: null,
+        reason: null, pipeline_url: 'https://bunnyshell.example/pipelines/7', approval_url: null } }),
+    controlRun({ ...done, run_id: '22222222-ffff-4fff-8fff-ffffffffffff',
+      lifecycle: { stage: 'deploy_awaiting_approval', detail: 'deploy to prod via Bunnyshell waits for a project owner\'s approval', since: at(600),
+        next: 'awaiting owner approval: https://swarm2.example/me/projects/p/deploy' } }),
+    controlRun({ ...done, run_id: '33333333-ffff-4fff-8fff-ffffffffffff',
+      lifecycle: { stage: 'deploy_verifying', detail: 'deploy to prod via Bunnyshell: health check 2/5, last HTTP 502', since: at(75) } }),
+    controlRun({ ...done, run_id: '44444444-ffff-4fff-8fff-ffffffffffff', merge_status: 'pending',
+      lifecycle: { stage: 'ci', detail: 'CI full suite queued: waiting for free verifier pod slots (organisation run limit)', since: at(125),
+        next: 'merges automatically when it passes' },
+      // with a lifecycle, the older CI line is not drawn again
+      ci: { state: 'queued', runner: 'verifier', suite: 'full', queued_at: at(125), started_at: null, shards_total: null, shards_done: null,
+        shards_failed: null, conclusion: null, url: 'https://swarm2.example/x' } }),
+    controlRun({ ...done, run_id: '55555555-ffff-4fff-8fff-ffffffffffff', merge_status: 'merge_blocked',
+      lifecycle: { stage: 'needs_attention', detail: 'merge blocked: merge_mismatch', since: at(40),
+        next: 'the pull request stays open: fix and resume the run, or merge it by hand' } }),
+    controlRun({ ...done, run_id: '66666666-ffff-4fff-8fff-ffffffffffff',
+      lifecycle: { stage: 'deploy_queued', detail: 'deploy to prod via Bunnyshell blocked: target_disabled', since: at(40),
+        next: 'retries automatically while blocked' } }),
+  ]
+  const control = { ...CONTROL, runs, capacity: { ...CONTROL.capacity, deploys: { running: 2, awaiting_approval: 1, queued: 1 } } }
+  engine(on, { control, status: EMPTY_STATUS })
+  await $.session.start({ cwd: '/', surface: 'terminal', isInteractive: true })
+  await command($, 'swarm2')
+  const ui = await $.ui.mount({ ...PANE, surface: 'terminal', props: { ...PANE.props, bodyColumns: 200 } })
+  await has(ui, /⇡ deploying ▰▰▰▰▰▰▰▱ · deploy to prod via Bunnyshell, pipeline running · 2m0\ds$/)
+  await has(ui, /↳ then the health check of prod · https:\/\/bunnyshell\.example\/pipelines\/7$/)
+  await has(ui, /⏸ deploy awaiting approval ▰▰▰▰▰▰▰▱ · deploy to prod via Bunnyshell waits for a project owner's approval · 10m$/)
+  await has(ui, /↳ awaiting owner approval: https:\/\/swarm2\.example\/me\/projects\/p\/deploy$/)
+  await has(ui, /♥ health check ▰▰▰▰▰▰▰▱ · deploy to prod via Bunnyshell: health check 2\/5, last HTTP 502 · 1m1\ds$/)
+  await has(ui, /⛭ CI ▰▰▰▰▰▱▱▱ · CI full suite queued: waiting for free verifier pod slots \(organisation run limit\) · 2m0\ds$/)
+  await has(ui, /! needs attention · merge blocked: merge_mismatch · 4\ds$/)
+  await has(ui, /⧗ deploy queued ▰▰▰▰▰▰▰▱ · deploy to prod via Bunnyshell blocked: target_disabled · 4\ds$/)
+  // all six in-flight runs are listed, and none of the nine settled ones (six rows already exceed five)
+  expect((await ui.findAll({ type: 'Text', text: /↳|▰▰▰▰▰▰▰▱|⛭ CI ▰|! needs attention/ })).length).toBeGreaterThanOrEqual(6)
+  await paneHas(ui, /✔ deployed/, false)
+  // the older one-line CI rendering is not drawn next to the lifecycle
+  await paneHas(ui, /⛭ CI queued/, false)
+  await has(ui, /^deploys: 2 running · 1 awaiting approval · 1 queued$/)
+  await ui.unmount()
+})
+
+test('lifecycle: an older server without lifecycle, deploy or capacity.deploys draws the pane as before', async ($, on) => {
+  engine(on, { control: CONTROL, status: EMPTY_STATUS })
+  await $.session.start({ cwd: '/', surface: 'terminal', isInteractive: true })
+  await command($, 'swarm2')
+  const ui = await $.ui.mount({ ...PANE, surface: 'terminal' })
+  await has(ui, /claude-opus-5-5 ▸ Bash: bun test/)
+  await paneHas(ui, /▰|↳|^deploys:/, false)
+  await ui.unmount()
+})

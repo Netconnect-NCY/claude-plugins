@@ -100,6 +100,10 @@ export type Run = {
   ci?: RunCi
   /** merge-train delivery; absent unless the run joined a train, and on older servers. */
   train?: RunTrain
+  /** the run's whole lifecycle: stage, detail, since, next; absent on older servers */
+  lifecycle?: RunLifecycle
+  /** the latest deployment containing its merge; absent without one and on older servers */
+  deploy?: RunDeploy
 }
 
 /** CI of a run (src/control/ci.ts): the newest CI job recorded for its current head (the merge intent's head, else the run's), or for a
@@ -132,6 +136,46 @@ export type RunTrain = {
   state: 'queued_in_train' | 'in_batch' | 'delivered_in_batch' | 'evicted'
   phase: 'building' | 'verifying' | 'rerun' | 'main_check' | 'merging' | 'held' | 'done' | null
   batch_pr_number: number | null
+}
+
+/** The ordered stages of a run's whole lifecycle (src/control/schema.ts LIFECYCLE_STAGE_ORDER): the waits before it starts, the attempt,
+ * delivery (pull request, CI, merge train, merge) and deploy, then the outcomes. */
+export type LifecycleStage = 'queued' | 'waiting_for_paths' | 'waiting_for_dependency' | 'waiting_quota' | 'waiting_for_capacity'
+  | 'awaiting_approval' | 'starting' | 'coding' | 'verifying' | 'publishing' | 'ci' | 'in_train' | 'merging' | 'merged' | 'deploy_queued'
+  | 'deploy_awaiting_approval' | 'deploying' | 'deploy_verifying' | 'deployed' | 'finished' | 'failed' | 'cancelled' | 'needs_attention'
+
+/** Where a run stands in its whole lifecycle, computed by the server: the furthest real state (a merged run whose deployment runs is
+ * deploying). Facts private to the run's readers (the run it waits for, its dependencies, quota retry, status reason, approval link) only
+ * for them; stored reasons only as stable codes. Absent on older servers. */
+export type RunLifecycle = {
+  stage: LifecycleStage
+  /** one short sentence of concrete facts, at most 300 characters: "claude-sonnet-4-5, attempt 2/3, 3 workers",
+   * "waiting for paths held by run 4dfe12ab", "deploy to prod via Bunnyshell: health check 2/5, last HTTP 502" */
+  detail: string
+  /** when this stage began (the pane shows the elapsed time); null when unknown */
+  since: string | null
+  /** what happens next or what blocks it: "auto-deploy to dev after merge", "awaiting owner approval: <url>"; absent when nothing to say */
+  next?: string
+}
+
+/** The latest deployment containing the run's merge commit (a merge-train member's merge is its batch's), or requested for the run
+ * itself; live deployments first. Every reader of the run sees it. Absent without a deployment and on older servers. */
+export type RunDeploy = {
+  target: 'dev' | 'prod'
+  status: 'queued' | 'awaiting_approval' | 'blocked' | 'deploying' | 'verifying' | 'succeeded' | 'failed' | 'cancelled' | 'outcome_unknown' | 'superseded'
+  provider: 'bunnyshell' | 'github_actions' | 'external'
+  /** an external deploy Swarm2 only health-observes */
+  observed: boolean
+  started_at: string | null
+  finished_at: string | null
+  /** the deployed revision, else the merged commit */
+  revision: string | null
+  /** a stable reason code only (health_check_failed, owner_approval_required, "contained in <sha7>"), never free text */
+  reason: string | null
+  /** https only */
+  pipeline_url: string | null
+  /** the project's deploy page, only while awaiting approval */
+  approval_url: string | null
 }
 
 /** Bounded projection of a run's latest persisted routing decision. provider/model/effort are what the router REQUESTED, not
@@ -219,6 +263,9 @@ export type Capacity = {
   /** the organisation's verification-only CI jobs: queued = waiting for free pod slots, running = shard pods started (github jobs not
    * counted); absent on older servers */
   ci_queue?: { queued: number; running: number }
+  /** unsettled deploys of the projects the viewer may view: running = deploying or health-checking, awaiting_approval, queued = queued
+   * or blocked; absent on older servers */
+  deploys?: { running: number; awaiting_approval: number; queued: number }
 }
 
 /** One unfinished run in a repository's queue. title and status_reason are redacted like Run.goal (null when hidden);

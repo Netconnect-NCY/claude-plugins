@@ -122,6 +122,14 @@ The pane polls `GET <baseUrl>/me/control` with `Authorization: Bearer <statusTok
   `CI passed → merging`, `CI failed (2 shards)` or `CI cancelled`, with the train state appended
   (`· train batch #57 verifying`, `train: waiting for the next batch`). Merged runs draw none; finished runs with such a line are
   listed first. An older server without `runs[].ci` draws nothing new.
+  With a server that sends `runs[].lifecycle`, every run instead shows where it stands in its whole lifecycle, from the queue to
+  the deploy: one line with the stage, an eight-step progress bar, the server's detail and the elapsed time
+  (`⚙ coding ▰▰▱▱▱▱▱▱ · claude-sonnet-4-5, attempt 2/3, 3 workers · 4m12s`, `⛭ CI ▰▰▰▰▰▱▱▱ · CI full suite 5/8 shards running on
+  verifier pods · 1m40s`, `⇡ deploying ▰▰▰▰▰▰▰▱ · deploy to prod via Bunnyshell, pipeline running · 2m`, `✔ deployed ▰▰▰▰▰▰▰▰ ·
+  deployed to prod via Bunnyshell, revision 1a2b3c4 · 30s`), then `↳ <what comes next or blocks it>` (`awaiting owner approval:
+  <link>`, `starts when run 4dfe12ab releases its paths`, `auto-deploy to dev after merge`). Finished runs whose PR, CI, merge
+  train, merge or deploy still moves, or that need attention, are all listed first, so a merged run stays in sight until its deploy
+  settles.
 - **`<repo> queue` (0.5.3):** every unfinished run of each repository you can read (project role viewer or above), in the
   server's order: active runs first (running, verifying, waiting for quota, awaiting approval; oldest first), then queued runs
   in the first-come-first-served start order of the path wait queue (resumes and Task Engine runs first). One line per run:
@@ -134,7 +142,8 @@ The pane polls `GET <baseUrl>/me/control` with `Authorization: Bearer <statusTok
 - **OTHERS:** other visible activity.
 - **DELIVERY:** active and recent deployments (repo, target, phase/status, pipeline link, reason).
 - **CAPACITY:** reported usage and capacity; `CI 2 waiting for pod slots · 1 running` counts the organisation's verifier CI jobs
-  (`capacity.ci_queue`) when there are any.
+  (`capacity.ci_queue`) when there are any. `deploys: 1 running · 2 awaiting approval · 1 queued` counts the unsettled deployments of your
+  projects (`capacity.deploys`).
 - **MESSAGES:** project messages from the last 24 h (time, sender, repo, body).
 
 Merge toasts use the recorded merge outcome: “merged” appears once on a change

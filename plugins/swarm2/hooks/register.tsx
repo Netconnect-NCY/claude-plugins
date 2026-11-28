@@ -22,6 +22,7 @@ import { dependencyLine, parseQueue, queueRouting, queueStatus, queueTitle } fro
 import { autopilotRowLabel, autopilotStatusPart } from './autopilot'
 import { parseRouting, routingLine } from './routing'
 import { ciLine, ciQueueText, delivering, parseCi, parseTrain } from './ci'
+import { deploySummaryText, inFlight, lifecycleLine, parseDeploy, parseLifecycle } from './lifecycle'
 import { isDefaultSetting, parseSettings, settingLine, settingsStatusParts } from './settings'
 import type {
   Account, Attention, ConflictRisk, ControlSpeed, ControlSpeedProject, ControlSpeedRun, ControlSpeedStage, ControlSpeedWait, Deployment, Feed,
@@ -33,7 +34,7 @@ import {
 } from './toasts'
 
 /** Keep equal to .claude-plugin/plugin.json `version` (a test checks it); shown in the pane's footer. */
-export const PLUGIN_VERSION = '0.6.168'
+export const PLUGIN_VERSION = '0.6.173'
 
 /** PROD for the production host; custom servers show their configured host. */
 export function environmentLabel(base: string): { name: string; host: string } {
@@ -352,7 +353,7 @@ function withMergeDetail(runs: Run[], status: StatusBody | null): Run[] {
   return runs.map(r => {
     const s = byId.get(r.run_id)
     return { ...r, merge_reason: s?.merge_reason ?? r.merge_reason ?? null, merge_sha: s?.merge_sha ?? r.merge_sha ?? null, routing: parseRouting(r.routing),
-      ci: parseCi(r.ci), train: parseTrain(r.train) }
+      ci: parseCi(r.ci), train: parseTrain(r.train), lifecycle: parseLifecycle(r.lifecycle), deploy: parseDeploy(r.deploy) }
   })
 }
 
@@ -681,10 +682,13 @@ export const register: Register = (on, options) => {
     const stale = f.checkedAt !== null && Date.now() - new Date(f.checkedAt).getTime() > STALE_MS
     const newest = outdatedLatest(PLUGIN_VERSION, f.plugin_latest)
     const mine = f.runs.filter(isActive)
-    // Finished runs not delivered yet with a CI or merge-train line (queued, running, passed → merging, failed) first: that line is
-    // what the person waits for and must not be cut off. Otherwise newest first, as the feed sends them.
+    // Finished runs whose delivery still moves or waits for someone (PR, CI, merge train, merge, deploy, needs attention; from an older
+    // server: a CI or merge-train line) first: that line is what the person waits for and must not be cut off, so every one of them is
+    // listed, however many. Then the others, newest first, as the feed sends them, up to five rows in all.
     const done = f.runs.filter(r => !isActive(r))
-    const finished = [...done.filter(r => delivering(r)), ...done.filter(r => !delivering(r))].slice(0, 5)
+    const moving = (r: Run) => (r.lifecycle ? inFlight(r) : delivering(r))
+    const flying = done.filter(moving)
+    const finished = [...flying, ...done.filter(r => !moving(r))].slice(0, Math.max(5, flying.length))
     const messages = (f.messages ?? []).slice(0, SHOWN_MESSAGES)
     // the server's cost label is the footnote; an older server sends none, so the footnote is left out
     const costNote = costFootnote(f.capacity?.today_total?.cost_label ?? f.runs.find(r => r.cost_label)?.cost_label)
@@ -754,7 +758,20 @@ export const register: Register = (on, options) => {
       </Box>
     )
 
-    /** One active run under its repo: who started it, the phase bar, then its workers. */
+    /** The run's lifecycle: stage icon, label, progress, detail and elapsed time; then what comes next or blocks it, when the server
+     * says. Null without a lifecycle (an older server): the CI/train line stands in. */
+    const lifecycleBlock = (r: Run, indent: string, skipNext = false) => {
+      const l = lifecycleLine(r)
+      if (!l) return null
+      return (
+        <Box flexDirection="column">
+          <Text color={l.color} wrap="truncate-end">{indent}{l.text}</Text>
+          {l.next && !skipNext && <Text dimColor wrap="truncate-end">{indent}  ↳ {l.next}</Text>}
+        </Box>
+      )
+    }
+
+    /** One active run under its repo: who started it, the phase bar, then its lifecycle and workers. */
     const runDetail = (r: Run, indent: string) => (
       <Box flexDirection="column">
         <Text wrap="truncate-end">
@@ -768,7 +785,8 @@ export const register: Register = (on, options) => {
             {runCostText(r) ? ` · ${runCostText(r)}` : ''}
           </Text>
         </Text>
-        {r.status === 'waiting_quota' && <Text color="yellow" wrap="truncate-end">{indent}  {r.quota_resume_at ? `Earliest automatic retry ${r.quota_resume_at}` : 'Automatic retry pending'}</Text>}
+        {lifecycleBlock(r, `${indent}  `, r.status === 'queued' && r.status_reason === 'waiting_for_paths')}
+        {r.status === 'waiting_quota' && !r.lifecycle && <Text color="yellow" wrap="truncate-end">{indent}  {r.quota_resume_at ? `Earliest automatic retry ${r.quota_resume_at}` : 'Automatic retry pending'}</Text>}
         {r.routing && <Text dimColor wrap="truncate-end">{indent}  ⇢ {routingLine(r.routing)}</Text>}
         {r.goal && <Text dimColor wrap="truncate-end">{indent}  “{r.goal}”</Text>}
         {r.workers.map(w => (
@@ -784,7 +802,7 @@ export const register: Register = (on, options) => {
         )}
         {r.status_reason && !(r.status === 'queued' && r.status_reason === 'waiting_for_paths') && <Text color="yellow" wrap="truncate-end">{indent}  {r.status_reason}</Text>}
         {r.pr_url && <Text dimColor wrap="truncate-end">{indent}  {r.pr_url}</Text>}
-        {(() => { const ci = ciLine(r); return ci && <Text color={ci.color} wrap="truncate-end">{indent}  ⛭ {ci.text}</Text> })()}
+        {(() => { const ci = r.lifecycle ? null : ciLine(r); return ci && <Text color={ci.color} wrap="truncate-end">{indent}  ⛭ {ci.text}</Text> })()}
       </Box>
     )
 
@@ -934,7 +952,7 @@ export const register: Register = (on, options) => {
         {(projects ?? []).map(repoBlock)}
         {mine.filter(r => !listed.has(r.repo)).map(runBlock)}
         {finished.map(r => {
-          const ci = ciLine(r)
+          const ci = r.lifecycle ? null : ciLine(r)
           return (
             <Box flexDirection="column">
               <Text wrap="truncate-end">
@@ -948,6 +966,7 @@ export const register: Register = (on, options) => {
                 </Text>
               </Text>
               {ci && <Text color={ci.color} wrap="truncate-end">{'  '}⛭ {ci.text}</Text>}
+              {lifecycleBlock(r, '  ')}
             </Box>
           )
         })}
@@ -1058,6 +1077,9 @@ export const register: Register = (on, options) => {
             {f.capacity.pods !== null ? ` · ${f.capacity.pods} pods` : ''}
             {ciQueueText(f.capacity.ci_queue) ? ` · ${ciQueueText(f.capacity.ci_queue)}` : ''}
           </Text>
+        )}
+        {f.capacity && deploySummaryText(f.capacity.deploys) && (
+          <Text wrap="wrap" color={(f.capacity.deploys?.awaiting_approval ?? 0) > 0 ? 'yellow' : undefined}>{deploySummaryText(f.capacity.deploys)}</Text>
         )}
         {f.capacity && todayCostText(f.capacity.today_total) && (
           <Text dimColor wrap="wrap">{todayCostText(f.capacity.today_total)}</Text>
