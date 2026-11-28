@@ -983,3 +983,48 @@ test('speed: an empty projection says there is no timing data', async ($, on) =>
   await has(ui, /No timing data in the last 7 days\./)
   await ui.unmount()
 })
+
+test('CI and delivery: a finished run waiting for CI pod slots, a running verifier job, a train member and the org CI queue', async ($, on) => {
+  const at = (s: number) => new Date(Date.now() - s * 1000).toISOString()
+  const ciOf = (over: Record<string, unknown>) => ({ state: 'queued', runner: 'verifier', suite: 'full', queued_at: at(125), started_at: null,
+    shards_total: null, shards_done: null, shards_failed: null, conclusion: null, url: 'https://swarm2.example/me/projects/p/timings?run=r', ...over })
+  const done = { status: 'succeeded', phase: 'done', workers: [], merge_status: 'pending' }
+  const runs = [
+    // nine finished runs newer than the CI waits: the waits are still among the five finished lines (listed first)
+    ...Array.from({ length: 9 }, (_, i) => controlRun({ ...done, run_id: `0000000${i}-bbbb-4bbb-8bbb-bbbbbbbbbbbb`, merge_status: 'merged' })),
+    controlRun({ ...done, run_id: '11111111-cccc-4ccc-8ccc-cccccccccccc', ci: ciOf({}) }),
+    controlRun({ ...done, run_id: '22222222-cccc-4ccc-8ccc-cccccccccccc',
+      ci: ciOf({ state: 'running', started_at: at(100), shards_total: 8, shards_done: 3, shards_failed: 0 }) }),
+    controlRun({ ...done, run_id: '33333333-cccc-4ccc-8ccc-cccccccccccc', ci: ciOf({ state: 'passed', conclusion: 'success' }) }),
+    controlRun({ ...done, run_id: '44444444-cccc-4ccc-8ccc-cccccccccccc', merge_status: 'merge_blocked',
+      ci: ciOf({ state: 'failed', conclusion: 'failure', shards_total: 8, shards_done: 8, shards_failed: 2 }) }),
+    controlRun({ ...done, run_id: '55555555-cccc-4ccc-8ccc-cccccccccccc', train: { state: 'in_batch', phase: 'verifying', batch_pr_number: 57 },
+      ci: ciOf({ state: 'running', started_at: at(30), shards_total: 3, shards_done: 1, shards_failed: 0 }) }),
+    // an older server's run and a malformed value draw no CI line
+    controlRun({ ...done, run_id: '66666666-cccc-4ccc-8ccc-cccccccccccc', ci: { state: 'warp' } }),
+  ]
+  const control = { ...CONTROL, runs, capacity: { ...CONTROL.capacity, ci_queue: { queued: 2, running: 1 } } }
+  engine(on, { control, status: EMPTY_STATUS })
+  await $.session.start({ cwd: '/', surface: 'terminal', isInteractive: true })
+  await command($, 'swarm2')
+  const ui = await $.ui.mount({ ...PANE, surface: 'terminal', props: { ...PANE.props, bodyColumns: 200 } })
+  await has(ui, /^\s*⛭ CI queued 2m0\ds \(waiting for pod slots\)$/)
+  await has(ui, /⛭ CI running 3\/8 shards 1m4\ds$/)
+  await has(ui, /⛭ CI passed → merging$/)
+  await has(ui, /⛭ CI failed \(2 shards\)$/)
+  await has(ui, /⛭ CI running 1\/3 shards 3\ds · train batch #57 verifying$/)
+  await has(ui, /org 3\/3 running · 1 queued · 3 pods · CI 2 waiting for pod slots · 1 running/)
+  expect((await ui.findAll({ type: 'Text', text: /⛭/ })).length).toBe(5)
+  await paneHas(ui, /warp/, false)
+  await ui.unmount()
+})
+
+test('CI and delivery: an older server without ci, train or ci_queue draws the pane as before', async ($, on) => {
+  engine(on, { control: { ...CONTROL, runs: [controlRun({ status: 'succeeded', phase: 'done', workers: [], merge_status: 'pending' })] }, status: EMPTY_STATUS })
+  await $.session.start({ cwd: '/', surface: 'terminal', isInteractive: true })
+  await command($, 'swarm2')
+  const ui = await $.ui.mount({ ...PANE, surface: 'terminal' })
+  await has(ui, /org 3\/3 running · 1 queued · 3 pods$/)
+  await paneHas(ui, /⛭|CI /, false)
+  await ui.unmount()
+})

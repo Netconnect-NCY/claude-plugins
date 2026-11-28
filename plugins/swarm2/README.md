@@ -117,7 +117,11 @@ The pane polls `GET <baseUrl>/me/control` with `Authorization: Bearer <statusTok
 - **NEEDS YOU:** items requiring your attention. Scope and production deploy approvals appear only where your rights in that
   project include `run.approve_scope` / `deploy.prod.approve` (the project row's `capabilities`); the basic status feed carries
   no rights, so on it a deployment awaiting approval is listed under DELIVERY only.
-- **MY REPOS:** your repository runs and progress.
+- **MY REPOS:** your repository runs and progress. A run whose merge waits for CI (or that sits in a merge train) gets one more
+  line: `CI queued 2m (waiting for pod slots)` (or `waiting for a GitHub runner`), `CI running 3/8 shards 1m40s`,
+  `CI passed → merging`, `CI failed (2 shards)` or `CI cancelled`, with the train state appended
+  (`· train batch #57 verifying`, `train: waiting for the next batch`). Merged runs draw none; finished runs with such a line are
+  listed first. An older server without `runs[].ci` draws nothing new.
 - **`<repo> queue` (0.5.3):** every unfinished run of each repository you can read (project role viewer or above), in the
   server's order: active runs first (running, verifying, waiting for quota, awaiting approval; oldest first), then queued runs
   in the first-come-first-served start order of the path wait queue (resumes and Task Engine runs first). One line per run:
@@ -129,7 +133,8 @@ The pane polls `GET <baseUrl>/me/control` with `Authorization: Bearer <statusTok
   malformed queue is ignored.
 - **OTHERS:** other visible activity.
 - **DELIVERY:** active and recent deployments (repo, target, phase/status, pipeline link, reason).
-- **CAPACITY:** reported usage and capacity.
+- **CAPACITY:** reported usage and capacity; `CI 2 waiting for pod slots · 1 running` counts the organisation's verifier CI jobs
+  (`capacity.ci_queue`) when there are any.
 - **MESSAGES:** project messages from the last 24 h (time, sender, repo, body).
 
 Merge toasts use the recorded merge outcome: “merged” appears once on a change

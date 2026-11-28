@@ -21,6 +21,7 @@ import { baselineText, costFootnote, runCostText, todayCostText } from './cost'
 import { dependencyLine, parseQueue, queueRouting, queueStatus, queueTitle } from './queue'
 import { autopilotRowLabel, autopilotStatusPart } from './autopilot'
 import { parseRouting, routingLine } from './routing'
+import { ciLine, ciQueueText, delivering, parseCi, parseTrain } from './ci'
 import { isDefaultSetting, parseSettings, settingLine, settingsStatusParts } from './settings'
 import type {
   Account, Attention, ConflictRisk, ControlSpeed, ControlSpeedProject, ControlSpeedRun, ControlSpeedStage, ControlSpeedWait, Deployment, Feed,
@@ -32,7 +33,7 @@ import {
 } from './toasts'
 
 /** Keep equal to .claude-plugin/plugin.json `version` (a test checks it); shown in the pane's footer. */
-export const PLUGIN_VERSION = '0.6.151'
+export const PLUGIN_VERSION = '0.6.168'
 
 /** PROD for the production host; custom servers show their configured host. */
 export function environmentLabel(base: string): { name: string; host: string } {
@@ -350,7 +351,8 @@ function withMergeDetail(runs: Run[], status: StatusBody | null): Run[] {
   const byId = new Map((status?.runs ?? []).map(r => [r.run_id, r]))
   return runs.map(r => {
     const s = byId.get(r.run_id)
-    return { ...r, merge_reason: s?.merge_reason ?? r.merge_reason ?? null, merge_sha: s?.merge_sha ?? r.merge_sha ?? null, routing: parseRouting(r.routing) }
+    return { ...r, merge_reason: s?.merge_reason ?? r.merge_reason ?? null, merge_sha: s?.merge_sha ?? r.merge_sha ?? null, routing: parseRouting(r.routing),
+      ci: parseCi(r.ci), train: parseTrain(r.train) }
   })
 }
 
@@ -679,7 +681,10 @@ export const register: Register = (on, options) => {
     const stale = f.checkedAt !== null && Date.now() - new Date(f.checkedAt).getTime() > STALE_MS
     const newest = outdatedLatest(PLUGIN_VERSION, f.plugin_latest)
     const mine = f.runs.filter(isActive)
-    const finished = f.runs.filter(r => !isActive(r)).slice(0, 5)
+    // Finished runs not delivered yet with a CI or merge-train line (queued, running, passed → merging, failed) first: that line is
+    // what the person waits for and must not be cut off. Otherwise newest first, as the feed sends them.
+    const done = f.runs.filter(r => !isActive(r))
+    const finished = [...done.filter(r => delivering(r)), ...done.filter(r => !delivering(r))].slice(0, 5)
     const messages = (f.messages ?? []).slice(0, SHOWN_MESSAGES)
     // the server's cost label is the footnote; an older server sends none, so the footnote is left out
     const costNote = costFootnote(f.capacity?.today_total?.cost_label ?? f.runs.find(r => r.cost_label)?.cost_label)
@@ -779,6 +784,7 @@ export const register: Register = (on, options) => {
         )}
         {r.status_reason && !(r.status === 'queued' && r.status_reason === 'waiting_for_paths') && <Text color="yellow" wrap="truncate-end">{indent}  {r.status_reason}</Text>}
         {r.pr_url && <Text dimColor wrap="truncate-end">{indent}  {r.pr_url}</Text>}
+        {(() => { const ci = ciLine(r); return ci && <Text color={ci.color} wrap="truncate-end">{indent}  ⛭ {ci.text}</Text> })()}
       </Box>
     )
 
@@ -829,6 +835,7 @@ export const register: Register = (on, options) => {
           <Text weight="semibold">{p.repo}</Text>
           <Text dimColor> {p.role} · {p.active_runs > 0 ? `${p.active_runs} running` : 'idle'}</Text>
           {autopilotRowLabel(p) && <Text color="yellow"> · {autopilotRowLabel(p)}</Text>}
+          {p.train?.line && <Text color={p.train.held ? 'red' : 'cyan'}> · {p.train.line}</Text>}
         </Text>
         {(p.members.length > 0 || p.more_members > 0 || (p.pending_invites ?? 0) > 0) && (
           <Text wrap="truncate-end">
@@ -926,18 +933,24 @@ export const register: Register = (on, options) => {
         {projects && projects.length === 0 && <Text dimColor>You are not a member of any project yet.</Text>}
         {(projects ?? []).map(repoBlock)}
         {mine.filter(r => !listed.has(r.repo)).map(runBlock)}
-        {finished.map(r => (
-          <Text wrap="truncate-end">
-            <Text color={r.status === 'succeeded' ? 'green' : r.status === 'failed' ? 'red' : 'yellow'}>
-              {r.status === 'succeeded' ? '✓' : r.status === 'failed' ? '✗' : '•'}{' '}
-            </Text>
-            {r.repo}
-            <Text dimColor>
-              {' '}{short(r.run_id)} {outcome(r)}
-              {r.pr_url ? ` ${r.pr_url}` : ''}
-            </Text>
-          </Text>
-        ))}
+        {finished.map(r => {
+          const ci = ciLine(r)
+          return (
+            <Box flexDirection="column">
+              <Text wrap="truncate-end">
+                <Text color={r.status === 'succeeded' ? 'green' : r.status === 'failed' ? 'red' : 'yellow'}>
+                  {r.status === 'succeeded' ? '✓' : r.status === 'failed' ? '✗' : '•'}{' '}
+                </Text>
+                {r.repo}
+                <Text dimColor>
+                  {' '}{short(r.run_id)} {outcome(r)}
+                  {r.pr_url ? ` ${r.pr_url}` : ''}
+                </Text>
+              </Text>
+              {ci && <Text color={ci.color} wrap="truncate-end">{'  '}⛭ {ci.text}</Text>}
+            </Box>
+          )
+        })}
 
         {queue.repos.map(r => (
           <Box flexDirection="column">
@@ -1043,6 +1056,7 @@ export const register: Register = (on, options) => {
             org {f.capacity.org_active}/{f.capacity.org_limit} running
             {f.capacity.queued ? ` · ${f.capacity.queued} queued` : ''}
             {f.capacity.pods !== null ? ` · ${f.capacity.pods} pods` : ''}
+            {ciQueueText(f.capacity.ci_queue) ? ` · ${ciQueueText(f.capacity.ci_queue)}` : ''}
           </Text>
         )}
         {f.capacity && todayCostText(f.capacity.today_total) && (

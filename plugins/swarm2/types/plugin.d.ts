@@ -79,7 +79,7 @@ export type Run = {
   started_at: string | null
   updated_at: string
   pr_url: string | null
-  /** pending | merged | merge_blocked | checks_pending_timeout | failed | skipped, or null */
+  /** pending | merged | merged_in_batch | merge_blocked | checks_pending_timeout | failed | skipped, or null */
   merge_status: string | null
   /** From `/me/runs/status`; null when only the control feed answered. */
   merge_reason: string | null
@@ -96,6 +96,42 @@ export type Run = {
   cost_label?: string | null
   /** Latest routing decision; null before the first decision, absent on older servers. */
   routing?: RunRouting | null
+  /** CI the run's merge waits for (or ran); absent when none is recorded and on older servers. */
+  ci?: RunCi
+  /** merge-train delivery; absent unless the run joined a train, and on older servers. */
+  train?: RunTrain
+}
+
+/** CI of a run (src/control/ci.ts): the newest CI job recorded for its current head (the merge intent's head, else the run's), or for a
+ * live merge-train member its batch's job. Every reader of the run sees it (states, times, counts and a link: never test or job names).
+ * Absent when no CI job is recorded (a pending merge whose gate has not dispatched one yet) and on older servers. */
+export type RunCi = {
+  /** queued = waiting for capacity (verifier: free organisation pod slots under the run limit; github: a runner), running, passed (a
+   * github failure with zero new failures passes the merge gate too), failed, cancelled */
+  state: 'queued' | 'running' | 'passed' | 'failed' | 'cancelled'
+  /** github: GitHub Actions runners; verifier: Swarm2 verifier pods (a verification-only job) */
+  runner: 'github' | 'verifier'
+  suite: 'quick' | 'full'
+  /** when the job was dispatched (queued since) */
+  queued_at: string
+  /** when it started running; null while queued */
+  started_at: string | null
+  /** shard pods of a started verifier job; all three null otherwise */
+  shards_total: number | null
+  shards_done: number | null
+  shards_failed: number | null
+  /** GitHub's/the verifier's conclusion once completed (success | failure | cancelled | ...), else null */
+  conclusion: string | null
+  /** the GitHub run for a github job; else the CI job's run timings page where the viewer may view stage statistics, else the project page */
+  url: string
+}
+
+/** A run's merge-train delivery (docs/TRAIN.md, swarm_run_get train): only for a run that joined a train cohort; absent otherwise and on
+ * older servers. phase and batch_pr_number are of the batch's latest attempt (null before it has one). */
+export type RunTrain = {
+  state: 'queued_in_train' | 'in_batch' | 'delivered_in_batch' | 'evicted'
+  phase: 'building' | 'verifying' | 'rerun' | 'main_check' | 'merging' | 'held' | 'done' | null
+  batch_pr_number: number | null
 }
 
 /** Bounded projection of a run's latest persisted routing decision. provider/model/effort are what the router REQUESTED, not
@@ -126,6 +162,8 @@ export type ProjectRow = {
   autopilot_drifted?: boolean
   /** the project's effective settings for this viewer, read-only, in a fixed order; absent on older servers (hooks/settings.ts) */
   settings?: SettingEntry[]
+  /** merge train summary, only when the project's merge_mode is train; absent otherwise and on older servers */
+  train?: { line: string; waiting: number; held: boolean }
 }
 
 /** One effective project setting (docs/contracts/control-feed.d.ts): value === default means the default is in effect. */
@@ -178,6 +216,9 @@ export type Capacity = {
   today_total?: { tokens: number | null; cost_usd: number | null; unknown_cost_executions?: number; partial?: boolean; cost_label?: string } | null
   /** Token baseline per accepted deliverable (P50/P90). Absent unless the server sends it; the pane then points to swarm_cost_report. */
   per_deliverable?: { deliverables: number; noncached_input: { p50: number | null; p90: number | null }; output: { p50: number | null; p90: number | null }; attempts: { p50: number | null; p90: number | null }; failed_work_tokens?: number | null } | null
+  /** the organisation's verification-only CI jobs: queued = waiting for free pod slots, running = shard pods started (github jobs not
+   * counted); absent on older servers */
+  ci_queue?: { queued: number; running: number }
 }
 
 /** One unfinished run in a repository's queue. title and status_reason are redacted like Run.goal (null when hidden);
