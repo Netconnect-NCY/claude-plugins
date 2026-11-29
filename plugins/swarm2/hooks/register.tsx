@@ -22,6 +22,7 @@ import { dependencyLine, parseQueue, queueRouting, queueStatus, queueTitle } fro
 import { autopilotRowLabel, autopilotStatusPart } from './autopilot'
 import { parseRouting, routingLine } from './routing'
 import { ciLine, ciQueueText, delivering, parseCi, parseTrain } from './ci'
+import { ciGithubJobText, ciGithubText, ciHeaderText, ciJobResourcesText, ciJobText, ciResourcesText, ciStatsText, parseCiOverview } from './ci-overview'
 import { deploySummaryText, inFlight, lifecycleLine, parseDeploy, parseLifecycle } from './lifecycle'
 import { isDefaultSetting, parseSettings, settingLine, settingsStatusParts } from './settings'
 import type {
@@ -34,7 +35,7 @@ import {
 } from './toasts'
 
 /** Keep equal to .claude-plugin/plugin.json `version` (a test checks it); shown in the pane's footer. */
-export const PLUGIN_VERSION = '0.6.173'
+export const PLUGIN_VERSION = '0.6.182'
 
 /** PROD for the production host; custom servers show their configured host. */
 export function environmentLabel(base: string): { name: string; host: string } {
@@ -71,6 +72,8 @@ const frame = atom({ plugin: 'swarm2', key: 'frame' } as const, 0)
 const localEdits = atom({ plugin: 'swarm2', key: 'localEdits' } as const, false)
 // the repos whose Settings section is expanded (each starts collapsed)
 const settingsOpen = atom({ plugin: 'swarm2', key: 'settingsOpen' } as const, [] as string[])
+// whether the CI section is folded to its summary lines (it starts open)
+const ciCollapsed = atom({ plugin: 'swarm2', key: 'ciCollapsed' } as const, false)
 
 // The module's own memory of what it has shown; it starts over on reload, which only costs a missed toast.
 const seenRuns = new Map<string, string>()
@@ -524,6 +527,8 @@ async function pollOnce($: EngineInterface, configured: string, base: string): P
         .filter(a => a.kind !== 'plugin_outdated' || outdatedLatest(PLUGIN_VERSION, body.plugin_latest) !== null), queue: parseQueue(body.queue),
       // absent on older servers, null when telemetry is unavailable; anything malformed reads as null too
       speed: parseSpeed(body.speed),
+      // absent on older servers; anything malformed reads as null (no CI section)
+      ci_overview: parseCiOverview(body.ci_overview),
       messages: statusBody ? (Array.isArray(statusBody.messages) ? statusBody.messages : []) : lastMessages,
       error: null, checkedAt,
     }
@@ -676,6 +681,7 @@ export const register: Register = (on, options) => {
     const f = await read($, feed)
     const open = await read($, settingsOpen)
     const opened = new Set(Array.isArray(open) ? open : [])
+    const ciFolded = (await read($, ciCollapsed)) === true
     const local = (await read($, localEdits)) || isEnvOverride()
     const spin = FRAMES[(await read($, frame)) % FRAMES.length]
     const cols = e.props.bodyColumns
@@ -695,6 +701,7 @@ export const register: Register = (on, options) => {
     // parsed again: a value stored by an earlier build is not trusted either
     const queue = parseQueue(f.queue)
     const speed = parseSpeed(f.speed)
+    const ciOv = f.source === 'control' ? parseCiOverview(f.ci_overview) : null
     const speedEmpty = !speed || (!speed.runs.length && !speed.aggregate?.stages.length && !speed.top_waits.length && !speed.slow_projects.length)
 
     const heading = (title: string, extra?: string) => (
@@ -1009,6 +1016,43 @@ export const register: Register = (on, options) => {
             </Text>
           </Text>
         ))}
+
+        {ciOv && <Text> </Text>}
+        {ciOv && (
+          <Box flexDirection="row">
+            <Button key="ci:toggle" plain onPress={() => void update($, ciCollapsed, v => v !== true)}>
+              <Text weight="bold" color="cyan">{ciFolded ? '▸' : '▾'} CI</Text>
+            </Button>
+            <Text wrap="truncate-end" dimColor> · {ciHeaderText(ciOv)}</Text>
+          </Box>
+        )}
+        {ciOv && !ciFolded && ciOv.verifier.jobs.map(j => (
+          <Box flexDirection="column">
+            <Text wrap="truncate-end" color={j.state === 'queued' ? 'yellow' : (j.shards_failed ?? 0) > 0 ? 'red' : 'magenta'}>
+              {'  '}{j.state === 'running' ? spin : '▸'} {ciJobText(j, ciOv)}
+            </Text>
+            {ciJobResourcesText(j.resources) && <Text dimColor wrap="truncate-end">{'      '}{ciJobResourcesText(j.resources)}</Text>}
+          </Box>
+        ))}
+        {ciOv && !ciFolded && (ciOv.verifier.more > 0 || ciOv.verifier.hidden > 0) && (
+          <Text dimColor wrap="truncate-end">
+            {'  '}{[ciOv.verifier.more ? `+${ciOv.verifier.more} more` : '', ciOv.verifier.hidden ? `${ciOv.verifier.hidden} in projects you cannot view` : ''].filter(Boolean).join(' · ')}
+          </Text>
+        )}
+        {ciOv && !ciFolded && ciOv.verifier.jobs.length === 0 && ciOv.verifier.queued + ciOv.verifier.running === 0 && (
+          <Text dimColor wrap="truncate-end">{'  '}no verifier CI jobs running or queued</Text>
+        )}
+        {ciOv && !ciFolded && <Text dimColor wrap="truncate-end">{'  '}{ciStatsText(ciOv.verifier.last_24h)}</Text>}
+        {ciOv && (
+          <Text wrap="truncate-end" color={ciOv.github.queued > 0 ? 'yellow' : undefined} dimColor={ciOv.github.queued + ciOv.github.running === 0}>
+            {ciGithubText(ciOv)}
+          </Text>
+        )}
+        {ciOv && !ciFolded && ciOv.github.jobs.map(j => (
+          <Text dimColor wrap="truncate-end">{'  '}▸ {ciGithubJobText(j)}{j.url ? ` ${j.url}` : ''}</Text>
+        ))}
+        {ciOv && !ciFolded && ciOv.github.more > 0 && <Text dimColor wrap="truncate-end">{'  '}+{ciOv.github.more} more</Text>}
+        {ciOv && ciResourcesText(ciOv) && <Text dimColor wrap="truncate-end">{ciResourcesText(ciOv)}</Text>}
 
         {speed && <Text> </Text>}
         {speed && heading('SPEED', `last ${speed.window_days} d`)}

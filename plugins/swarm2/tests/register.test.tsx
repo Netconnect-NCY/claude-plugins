@@ -1108,3 +1108,70 @@ test('lifecycle: an older server without lifecycle, deploy or capacity.deploys d
   await paneHas(ui, /▰|↳|^deploys:/, false)
   await ui.unmount()
 })
+
+const CI_OVERVIEW = (at: (s: number) => string) => ({
+  scope: 'org',
+  verifier: {
+    pod_slots: { used: 18, limit: 24 }, shard_pods: { running: 16, starting: 0 }, max_shards: 16, procs_per_shard_default: 8,
+    policies: [{ repo: 'Netconnect-NCY/swarm2-mcp', policy_shards: 16, effective_shards: 16, procs_per_shard: null }],
+    queued: 1, running: 1, hidden: 2, more: 0,
+    jobs: [
+      { repo: 'Netconnect-NCY/swarm2-mcp', ref: 'feat/ci', pr_number: 561, head: 'a1b2c3d', suite: 'full', state: 'running', queued_at: at(200),
+        started_at: at(100), wants_shards: 16, shards_total: 16, shards_done: 12, shards_failed: 1, shards_running: 4, slowest_shard_s: 92,
+        url: 'https://swarm2.example/me/projects/p/timings?run=r',
+        resources: { pods: 16, cpu_cores: 38, memory_bytes: 22 * 2 ** 30, max_pod_memory_bytes: 2 ** 31, peak_cpu_cores: null, peak_memory_bytes: null,
+          peak_pod_memory_bytes: null, cpu_limits: 256, memory_limits: 128 * 2 ** 30, reported_shards: 0, cpu_seconds: null, throttled_seconds: null } },
+      { repo: 'acme/odoo-migration', ref: 'main', pr_number: null, head: '9f8e7d6', suite: 'full', state: 'queued', queued_at: at(40), started_at: null,
+        wants_shards: 8, shards_total: null, shards_done: null, shards_failed: null, shards_running: 0, slowest_shard_s: null,
+        url: 'https://swarm2.example/me/projects/q', resources: null },
+    ],
+    last_24h: { window_hours: 24, runs: 37, passed: 33, failed: 3, cancelled: 1, pass_rate: 0.9167, wall_p50_s: 190, wall_p90_s: 320, avg_shard_s: 90,
+      cpu: { known_shards: 0, run_cpu_s_avg: null, run_cpu_s_max: null, shard_cpu_s_avg: null, shard_cpu_s_max: null, throttled_pct: 0.4 } },
+  },
+  github: { controls_runners: false, runner_queue: 'not_polled', queued: 1, running: 0, more: 0,
+    jobs: [{ repo: 'acme/app', ref: 'main', pr_number: 12, head: 'abcdef1', suite: 'full', state: 'queued', queued_at: at(720), started_at: null,
+      checked_at: null, url: null }] },
+  resources: { sampled_at: at(5), live_usage: 'forbidden', swarm2: null, cluster: null,
+    org: { run_pods: { pods: 2, cpu_cores: null, memory_bytes: null, cpu_requests: 1, cpu_limits: 16, memory_requests: 2 ** 31, memory_limits: 16 * 2 ** 30 },
+      shard_pods: { pods: 16, cpu_cores: null, memory_bytes: null, cpu_requests: 8, cpu_limits: 256, memory_requests: 16 * 2 ** 30, memory_limits: 128 * 2 ** 30 } } },
+})
+
+test('CI section: Swarm2 pods, active verifier jobs, 24 h, GitHub dispatches (not controlled) and resources; it folds to its summary', async ($, on) => {
+  const at = (s: number) => new Date(Date.now() - s * 1000).toISOString()
+  engine(on, { control: { ...CONTROL, ci_overview: CI_OVERVIEW(at) }, status: EMPTY_STATUS })
+  await $.session.start({ cwd: '/', surface: 'terminal', isInteractive: true })
+  await command($, 'swarm2')
+  const ui = await $.ui.mount({ ...PANE, surface: 'terminal', props: { ...PANE.props, bodyColumns: 220 } })
+  expect((await ui.find({ key: 'ci:toggle' }))?.text).toBe('▾ CI')
+  await has(ui, /· Swarm2 pods 18\/24 slots · 16 shard pods running · 8 procs\/shard · max 16 shards$/)
+  await has(ui, /swarm2-mcp #561 a1b2c3d {2}12\/16 shards ✓11 ✗1 {2}1m4\ds \(slowest 1m32s\)$/)
+  await has(ui, /^\s+16 pods · 38 CPU · 22 GiB now · peak pod 2 GiB$/)
+  await has(ui, /▸ odoo-migration main 9f8e7d6 {2}queued 4\ds \(wants 8 shard pods · 6 slots free\)$/)
+  await has(ui, /2 in projects you cannot view/)
+  await has(ui, /24h: 37 runs · p50 3m10s · p90 5m20s · 92% pass · shard avg 1m30s$/)
+  await has(ui, /^GitHub CI \(dispatched by Swarm2; runners not controlled\): 1 queued 12m · 0 running$/)
+  await has(ui, /▸ app #12 abcdef1 queued 12m · not read back yet$/)
+  await has(ui, /^Resources · org CI\/run pods: limits 272 CPU · 144 GiB · live usage no RBAC access · CI throttling 0.4%$/)
+
+  await ui.press({ key: 'ci:toggle' })
+  expect((await ui.find({ key: 'ci:toggle' }))?.text).toBe('▸ CI')
+  await has(ui, /Swarm2 pods 18\/24 slots/)
+  await has(ui, /^GitHub CI \(dispatched by Swarm2/)
+  await paneHas(ui, /odoo-migration|24h:|app #12/, false)
+  await ui.press({ key: 'ci:toggle' })
+  await has(ui, /odoo-migration/)
+  await ui.unmount()
+})
+
+for (const [name, extra] of [['an older server without ci_overview', {}], ['a malformed ci_overview', { ci_overview: { verifier: 'nope' } }]] as const) {
+  test(`CI section: ${name} draws no CI section`, async ($, on) => {
+    engine(on, { control: { ...CONTROL, ...extra }, status: EMPTY_STATUS })
+    await $.session.start({ cwd: '/', surface: 'terminal', isInteractive: true })
+    await command($, 'swarm2')
+    const ui = await $.ui.mount({ ...PANE, surface: 'terminal' })
+    await has(ui, /CAPACITY/)
+    expect(await ui.find({ key: 'ci:toggle' })).toBeUndefined()
+    await paneHas(ui, /GitHub CI|Swarm2 pods|Resources ·/, false)
+    await ui.unmount()
+  })
+}

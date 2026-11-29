@@ -331,6 +331,77 @@ export interface ControlSpeed {
   org_url: string | null
 }
 
+/** Requests/limits (pod specs) and live usage (metrics.k8s.io; null when not readable) of a group of live pods; a null limit = some
+ * container has none. CPU in cores, memory in bytes. */
+export interface CiPodTotals {
+  pods: number; cpu_cores: number | null; memory_bytes: number | null
+  cpu_requests: number; cpu_limits: number | null; memory_requests: number; memory_limits: number | null
+}
+/** A job's shard pods: now and at the sampler's peak (live; null without metrics), the largest single pod, their limits, and the CPU its
+ * ended shards reported (usage / throttled seconds, cgroup counters). pods null = this server samples no pods. */
+export interface CiJobResources {
+  pods: number | null; cpu_cores: number | null; memory_bytes: number | null; max_pod_memory_bytes: number | null
+  peak_cpu_cores: number | null; peak_memory_bytes: number | null; peak_pod_memory_bytes: number | null
+  cpu_limits: number | null; memory_limits: number | null
+  reported_shards: number; cpu_seconds: number | null; throttled_seconds: number | null
+}
+/** One active verification-only CI job (verifier shard pods) of a project the viewer may view. head: 7 hex. wants_shards: the shard pods
+ * it asks for (min(policy shards, org max)). Shard counts only once running. url: run timings (stage statistics allowed) else the
+ * project page. */
+export interface CiOverviewJob {
+  repo: string; ref: string; pr_number: number | null; head: string; suite: 'quick' | 'full'; state: 'queued' | 'running'
+  queued_at: string; started_at: string | null; wants_shards: number | null
+  shards_total: number | null; shards_done: number | null; shards_failed: number | null; shards_running: number
+  slowest_shard_s: number | null; url: string; resources: CiJobResources | null
+}
+/** Finished full-suite verifier jobs of the last 24 h: pass_rate = passed / (passed + failed); wall = started → completed; CPU-seconds the
+ * shards reported, per job and per shard; throttled_pct = throttled / used CPU time. */
+export interface CiOverviewStats {
+  window_hours: 24; runs: number; passed: number; failed: number; cancelled: number; pass_rate: number | null
+  wall_p50_s: number | null; wall_p90_s: number | null; avg_shard_s: number | null
+  cpu: { known_shards: number; run_cpu_s_avg: number | null; run_cpu_s_max: number | null; shard_cpu_s_avg: number | null
+    shard_cpu_s_max: number | null; throttled_pct: number | null }
+}
+/** Swarm2's CI machinery. scope org: an organisation owner/admin (counts and 24 h over the whole organisation; jobs only of viewable
+ * projects, the rest in `hidden`); projects: the viewer's viewable projects only. Pod slots and shard pods: organisation-wide, every
+ * member. resources: null when this server samples no pods; swarm2 / cluster only for platform administrators, org only for
+ * organisation owners/admins. */
+export interface CiOverview {
+  scope: 'org' | 'projects'
+  verifier: {
+    pod_slots: { used: number; limit: number }
+    shard_pods: { running: number; starting: number }
+    max_shards: number
+    /** scripts/gate-full.sh's GATE_PROCS default in a verifier pod (8); the project's own script decides */
+    procs_per_shard_default: number
+    /** procs_per_shard: GATE_PROCS=N in the test command, else null (the default applies) */
+    policies: { repo: string; policy_shards: number; effective_shards: number; procs_per_shard: number | null }[]
+    queued: number; running: number; hidden: number
+    jobs: CiOverviewJob[]
+    /** viewable active jobs beyond the listed ones (max 10 listed) */
+    more: number
+    last_24h: CiOverviewStats
+  }
+  /** GitHub Actions runs Swarm2 dispatched (ci_runs runner github, last 24 h): Swarm2 dispatches and reads them, it does not control
+   * GitHub's runners, and it does not poll GitHub's runner queue (states as last read, checked_at). */
+  github: {
+    controls_runners: false
+    runner_queue: 'not_polled'
+    queued: number; running: number
+    jobs: { repo: string; ref: string; pr_number: number | null; head: string; suite: 'quick' | 'full'; state: 'queued' | 'running'
+      queued_at: string; started_at: string | null; checked_at: string | null; url: string | null }[]
+    more: number
+  }
+  resources: {
+    sampled_at: string
+    /** metrics.k8s.io: ok | forbidden (RBAC) | unavailable (404 / no backend) | error */
+    live_usage: 'ok' | 'forbidden' | 'unavailable' | 'error'
+    swarm2: { total: CiPodTotals; api_and_services: CiPodTotals; run_pods: CiPodTotals; shard_pods: CiPodTotals } | null
+    org: { run_pods: CiPodTotals; shard_pods: CiPodTotals } | null
+    cluster: { status: 'ok' | 'forbidden' | 'unavailable' | 'error'; cpu_cores: number | null; memory_bytes: number | null; nodes: number | null } | null
+  } | null
+}
+
 export type Feed = {
   /** Which feed drew the runs: the control feed, the basic status feed, or none yet. */
   source: 'control' | 'status' | null
@@ -353,12 +424,14 @@ export type Feed = {
   plugin_latest?: string | null
   /** Run speed (control feed only); null = no organisation / nothing authorized / telemetry unavailable; absent on older servers. */
   speed?: ControlSpeed | null
+  /** CI machinery (control feed only): verifier pods, GitHub dispatches, pod resources; null without an organisation; absent on older servers. */
+  ci_overview?: CiOverview | null
   error: string | null
   checkedAt: string | null
 }
 
 declare module 'claude-code' {
   interface PluginState {
-    'swarm2': { feed: Shaped<Feed>; frame: number; localEdits: boolean; settingsOpen: string[] }
+    'swarm2': { feed: Shaped<Feed>; frame: number; localEdits: boolean; settingsOpen: string[]; ciCollapsed: boolean }
   }
 }

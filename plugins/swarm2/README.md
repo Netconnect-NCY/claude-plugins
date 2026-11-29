@@ -130,6 +130,17 @@ The pane polls `GET <baseUrl>/me/control` with `Authorization: Bearer <statusTok
   <link>`, `starts when run 4dfe12ab releases its paths`, `auto-deploy to dev after merge`). Finished runs whose PR, CI, merge
   train, merge or deploy still moves, or that need attention, are all listed first, so a merged run stays in sight until its deploy
   settles.
+- **CI:** Swarm2's CI machinery (control feed `ci_overview`, [CONTROL_FEED.md](../../docs/CONTROL_FEED.md#ci-overview-ci_overview)), a
+  collapsible section (press `▾ CI` to fold it to its summary lines). The header: pod slots used of the organisation run limit,
+  shard pods running (and starting), test processes per shard (`GATE_PROCS` of the test command, else the gate script's default 8)
+  and the organisation's shard limit. Then one line per active verifier job of the projects you can view (`swarm2-mcp #561 a1b2c3d
+  12/16 shards ✓11 ✗1  1m40s (slowest 1m32s)`, or `queued 40s (wants 8 shard pods · 0 slots free)`) with its pods' CPU and memory
+  under it, `+N more` / `N in projects you cannot view`, and the last 24 hours (`24h: 37 runs · p50 3m10s · p90 5m20s · 92% pass ·
+  shard avg 1m30s · CPU/run …`). A separate line covers the GitHub Actions runs Swarm2 dispatched (`GitHub CI (dispatched by Swarm2;
+  runners not controlled): 1 queued 12m · 0 running`, each run with when Swarm2 last read it): Swarm2 does not control or poll
+  GitHub's runners. `Resources ·` shows Swarm2's pods and the cluster (platform administrators), or the organisation's run and shard
+  pods (organisation owners/admins), and the 24 h CPU throttling; without metrics access it says `live usage no RBAC access` and
+  shows limits only. An older server without `ci_overview` draws no CI section.
 - **`<repo> queue` (0.5.3):** every unfinished run of each repository you can read (project role viewer or above), in the
   server's order: active runs first (running, verifying, waiting for quota, awaiting approval; oldest first), then queued runs
   in the first-come-first-served start order of the path wait queue (resumes and Task Engine runs first). One line per run:
