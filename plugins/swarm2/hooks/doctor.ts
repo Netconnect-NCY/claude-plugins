@@ -6,6 +6,8 @@ import type { EngineInterface } from 'claude-code'
 
 import { connectionScope } from './connection'
 import { deadline } from './deadline'
+import { lastError, latency, likelyCause, requestText, stepText } from './diagnostics'
+import type { PollDiagnostics } from './diagnostics'
 
 export const UNKNOWN = 'unknown'
 export const SKILL_NAME = 'working-with-swarm2'
@@ -37,6 +39,8 @@ export type DoctorFacts = {
   lastFeedSuccessAt?: number | null
   lastReportAckAt?: number | null
   readiness?: Readiness
+  /** The poll's attempts ring, counters and start-up steps (diagnostics.ts); null when not observed. */
+  poll?: PollDiagnostics | null
   now: number
 }
 
@@ -51,6 +55,9 @@ export type DoctorReport = {
   feed: { lastSuccess: string }
   report: { lastAck: string }
   readiness: string
+  /** The poll diagnostics lines, each a "Label: text" pair; empty without diagnostics. */
+  poll: string[]
+  likelyCause: string | null
   repairs: string[]
 }
 
@@ -113,8 +120,28 @@ export function buildDoctorReport(f: DoctorFacts): DoctorReport {
     feed: { lastSuccess: ageOf(f.lastFeedSuccessAt, f.now, 'never this session') },
     report: { lastAck: ageOf(f.lastReportAckAt, f.now, 'none this session') },
     readiness,
+    poll: f.poll ? pollLines(f.poll, f.now) : [],
+    likelyCause: f.poll ? likelyCause(f.poll, { tokenSet: f.tokenSet ?? null, pluginVersion: known(f.pluginVersion), serverVersion: null }) : null,
     repairs,
   }
+}
+
+function pollLines(d: PollDiagnostics, now: number): string[] {
+  const last = d.attempts[d.attempts.length - 1]
+  const err = lastError(d)
+  const lat = latency(d)
+  const token = last ? [...last.requests].reverse().find(r => r.candidate)?.candidate : undefined
+  const flight = d.inFlightSince === null ? 'no poll in flight' : `poll in flight for ${Math.max(0, Math.round((now - d.inFlightSince) / 1000))} s`
+  return [
+    `Poll loop: ${d.looping ? 'running (timer active)' : 'not running (no timer; run /swarm2)'} · ${flight}`,
+    `Attempts: ${d.totalAttempts} total · ${d.consecutiveFailures} consecutive failures · plugin loaded ${ageOf(d.loadedAt, now, 'never')}`,
+    !last ? 'Last attempt: none this session'
+      : `Last attempt: ${ageOf(last.at, now, 'never')} · ${last.outcome} in ${last.ms} ms${last.requests.length
+        ? ` · ${last.requests.map(r => `${r.path} ${requestText(r)}`).join(' · ')}` : ' · no request (no token)'}${token ? ` · token #${token.index + 1} (${token.source})` : ''}`,
+    `Last error: ${err ? `${ageOf(err.at, now, 'never')} · ${err.r.path} ${requestText(err.r)}` : 'none this session'}`,
+    `Latency: ${lat ? `p50 ${lat.p50} ms · max ${lat.max} ms (${lat.n} requests)` : 'no answers yet'}`,
+    `Start-up: guard init ${stepText(d.startup.guard)} · token migration ${stepText(d.startup.migration)}`,
+  ]
 }
 
 export function formatDoctorReport(r: DoctorReport): string {
@@ -127,6 +154,8 @@ export function formatDoctorReport(r: DoctorReport): string {
     `Mod: commands ${r.mod.commands} · panel ${r.mod.panel} · guard ${r.mod.guard}`,
     `Feed: last successful poll ${r.feed.lastSuccess}`,
     `Plugin report: last ack ${r.report.lastAck}`,
+    ...r.poll,
+    ...(r.poll.length ? [`Likely cause: ${r.likelyCause ?? 'none found — the feed works'}`] : []),
     '',
     'Server readiness',
     `  ${r.readiness}`,
@@ -164,6 +193,7 @@ export type DoctorContext = {
   guard: { on: boolean; envOverride: boolean } | null
   lastFeedSuccessAt: number | null | undefined
   lastReportAckAt: number | null
+  poll?: PollDiagnostics | null
   check: boolean
 }
 
@@ -196,6 +226,7 @@ export async function gatherDoctor($: EngineInterface, ctx: DoctorContext): Prom
     guard: ctx.guard,
     lastFeedSuccessAt: ctx.lastFeedSuccessAt,
     lastReportAckAt: ctx.lastReportAckAt,
+    poll: ctx.poll ?? null,
     readiness: ctx.check ? await checkReadiness($, ctx.base) : { checked: false },
     now: Date.now(),
   }

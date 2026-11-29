@@ -15,6 +15,12 @@ import { MIGRATION_REQUIRED_MESSAGE, migratePlainToken, saveTokenSecurely } from
 import { guardToolCall, initGuard, isEnvOverride, isLocalOn, rememberProjects, reportGuard, setLocal } from './guard-hook'
 import { lastReportAck, setPluginVersion } from './plugin-report'
 import { buildDoctorReport, formatDoctorReport, gatherDoctor } from './doctor'
+import { deadline } from './deadline'
+import {
+  FEED_TIMEOUT_MS, STARTUP_STEP_TIMEOUT_MS, attemptStarted, classifyError, formatLog, headerText, recordAttempt, redact, setStep,
+  snapshot,
+} from './diagnostics'
+import type { ErrorClass, RequestRecord, StartupSteps, TokenSource } from './diagnostics'
 import { accountUsersLabel } from './account-users'
 import { cooldownProgress, durationLeft, nextFixedReset } from './window-status'
 import { baselineText, costFootnote, runCostText, todayCostText } from './cost'
@@ -35,7 +41,7 @@ import {
 } from './toasts'
 
 /** Keep equal to .claude-plugin/plugin.json `version` (a test checks it); shown in the pane's footer. */
-export const PLUGIN_VERSION = '0.6.182'
+export const PLUGIN_VERSION = '0.6.186'
 
 /** PROD for the production host; custom servers show their configured host. */
 export function environmentLabel(base: string): { name: string; host: string } {
@@ -92,6 +98,8 @@ let controlMissingAt = 0
 let life: PollLifecycle | null = null
 // set once session.start registered the slash commands (/swarm2-doctor reports it)
 let commandsRegistered = false
+// false while session start's guard init runs (it reports the guard itself); the poll's plugin report waits for it
+let guardSettled = true
 
 function lifecycle($: EngineInterface): PollLifecycle {
   // the host's timers, each spelled $.clock.<call>(...) at its call site (the validator refuses $.clock passed as a value)
@@ -360,14 +368,49 @@ function withMergeDetail(runs: Run[], status: StatusBody | null): Run[] {
   })
 }
 
-type Answer = { status: number; body: unknown } | { status: 0; body: null; unreachable: true }
+type Answer = { status: number; body: unknown } | { status: 0; body: null; unreachable: true; error: ErrorClass }
 
-async function fetchJson($: EngineInterface, url: string, token: string): Promise<Answer> {
+/** Which candidate a request used, for the diagnostics: its index and whether it is the configured one. Never the token. */
+type Used = { index: number; source: TokenSource }
+
+const TIMED_OUT = Symbol('timed out')
+
+/** A feed GET, bounded by FEED_TIMEOUT_MS so one hung request never holds the shared poll; each is recorded in `log`. A
+ * failure is status 0 with its class (network, dns, tls, timeout, abort, json_parse, schema): transient, retried. */
+async function fetchJson($: EngineInterface, url: string, token: string, log: RequestRecord[], used: Used): Promise<Answer> {
+  const startedAt = Date.now()
+  const path = url.slice(url.indexOf('/me/'))
+  const record = (status: number | null, error: ErrorClass | null, message = '') => {
+    log.push({ path, startedAt, ms: Date.now() - startedAt, status, error, message: redact(message, [token]), candidate: used })
+  }
+  let timeout: { promise: Promise<typeof TIMED_OUT>; cancel: () => void } | undefined
+  try { timeout = deadline($, FEED_TIMEOUT_MS, TIMED_OUT) } catch { /* a host without a timer: the request is unbounded */ }
+  let status: number | null = null
   try {
-    const res = await fetchWithToken($, url, token)
-    return { status: res.status, body: res.ok ? JSON.parse(res.text) : null }
-  } catch {
-    return { status: 0, body: null, unreachable: true }
+    const res = await Promise.race([fetchWithToken($, url, token), ...(timeout ? [timeout.promise] : [])])
+    if (res === TIMED_OUT) {
+      record(null, 'timeout')
+      return { status: 0, body: null, unreachable: true, error: 'timeout' }
+    }
+    status = res.status
+    if (!res.ok) { record(res.status, null); return { status: res.status, body: null } }
+    let body: unknown
+    try { body = JSON.parse(res.text) } catch (err) {
+      record(res.status, 'json_parse', String((err as { message?: unknown } | null)?.message ?? ''))
+      return { status: 0, body: null, unreachable: true, error: 'json_parse' }
+    }
+    if (body === null || typeof body !== 'object' || Array.isArray(body)) {
+      record(res.status, 'schema', `body is ${body === null ? 'null' : Array.isArray(body) ? 'an array' : typeof body}`)
+      return { status: 0, body: null, unreachable: true, error: 'schema' }
+    }
+    record(res.status, null)
+    return { status: res.status, body }
+  } catch (err) {
+    const error = classifyError(err)
+    record(status, error, String((err as { message?: unknown } | null)?.message ?? err ?? ''))
+    return { status: 0, body: null, unreachable: true, error }
+  } finally {
+    timeout?.cancel()
   }
 }
 
@@ -458,14 +501,60 @@ async function enter($: EngineInterface, l: PollLifecycle, token: string): Promi
 
 /** One feed poll, shared by every caller while it runs and retried with a bounded backoff when Swarm2 is unreachable. */
 function poll($: EngineInterface, configured: string, base: string): Promise<void> {
-  return lifecycle($).request(() => pollOnce($, configured, base))
+  return lifecycle($).request(() => recordedPoll($, configured, base))
 }
 
-async function pollOnce($: EngineInterface, configured: string, base: string): Promise<Attempt> {
+/** Starts the poll interval unless it runs: session start, and /swarm2 when it stopped. `token` is read at each tick. */
+function startLoop($: EngineInterface, token: () => string, base: string): boolean {
+  const l = lifecycle($)
+  if (l.looping) return false
+  l.every(POLL_MS, () => void poll($, token(), base))
+  return true
+}
+
+/** One attempt, recorded in the diagnostics ring (diagnostics.ts) whatever it ends with. */
+async function recordedPoll($: EngineInterface, configured: string, base: string): Promise<Attempt> {
+  const requests: RequestRecord[] = []
+  const at = Date.now()
+  attemptStarted(at)
+  let outcome: Attempt = 'transient'
+  try {
+    outcome = await pollOnce($, configured, base, requests)
+    return outcome
+  } finally {
+    recordAttempt({ at, ms: Date.now() - at, outcome, requests })
+  }
+}
+
+/** A start-up step bounded by STARTUP_STEP_TIMEOUT_MS: a hang or a throw is recorded and never holds or aborts the caller. */
+async function startupStep<T>($: EngineInterface, step: keyof StartupSteps, run: () => Promise<T>): Promise<T | undefined> {
+  const start = Date.now()
+  setStep(step, { state: 'pending', ms: null })
+  let timeout: { promise: Promise<typeof TIMED_OUT>; cancel: () => void } | undefined
+  try {
+    timeout = deadline($, STARTUP_STEP_TIMEOUT_MS, TIMED_OUT)
+    const r = await Promise.race([run(), timeout.promise])
+    if (r === TIMED_OUT) {
+      setStep(step, { state: 'timeout', ms: Date.now() - start })
+      return undefined
+    }
+    setStep(step, { state: 'ok', ms: Date.now() - start })
+    return r
+  } catch (err) {
+    setStep(step, { state: 'error', ms: Date.now() - start, errorClass: classifyError(err) })
+    return undefined
+  } finally {
+    timeout?.cancel()
+  }
+}
+
+async function pollOnce($: EngineInterface, configured: string, base: string, log: RequestRecord[]): Promise<Attempt> {
   // the lifecycle this attempt belongs to: after a dispose its answers are dropped, never applied to a newer one
   const l = lifecycle($)
   // /config does not show secret fields, so the token is normally saved with /swarm2-token (the mod's local store)
-  let token = (await tokenCandidates($, configured))[0] ?? ''
+  const candidates = await tokenCandidates($, configured)
+  let token = candidates[0] ?? ''
+  const usedOf = (t: string, list: string[]): Used => ({ index: Math.max(0, list.indexOf(t)), source: t === configured.trim() ? 'configured' : 'stored' })
   if (!token) {
     await update($, feed, f => ({ ...f, error: `No status token: run /swarm2-token s2s_… (create one at ${base}/me/status-tokens)` }))
     $.ui.status(await isLocalOn($) ? statusLine(EMPTY, environmentLabel(base).name, true) : undefined)
@@ -474,23 +563,27 @@ async function pollOnce($: EngineInterface, configured: string, base: string): P
   }
   let generation = await enter($, l, token)
   // the plugin report (version, guard on/off) for the server's plan_only client gate: throttled, in the background
-  void reportGuard($)
+  // not before the guard's start-up step settled: its own report then carries the SWARM2_LOCAL_EDITS state
+  if (guardSettled) void reportGuard($)
   const askControl = Date.now() - controlMissingAt > CONTROL_RETRY_MS
   // The status feed is always read: it alone carries the project messages and each run's merge reason and SHA.
+  let used = usedOf(token, candidates)
   let [control, status] = await Promise.all([
-    askControl ? fetchJson($, `${base}/me/control`, token) : Promise.resolve(null),
-    fetchJson($, `${base}/me/runs/status`, token),
+    askControl ? fetchJson($, `${base}/me/control`, token, log, used) : Promise.resolve(null),
+    fetchJson($, `${base}/me/runs/status`, token, log, used),
   ])
   if (retryWithNextCandidate(status.status)) {
     // 401 only (a 403 is final): try every other candidate once (configured option, stored value — re-read, it may have been rotated).
     const tried = new Set([token])
-    for (const candidate of await tokenCandidates($, configured)) {
+    const again = await tokenCandidates($, configured)
+    for (const candidate of again) {
       if (tried.has(candidate)) continue
       tried.add(candidate)
       token = candidate
+      used = usedOf(token, again)
       ;[control, status] = await Promise.all([
-        askControl ? fetchJson($, `${base}/me/control`, token) : Promise.resolve(null),
-        fetchJson($, `${base}/me/runs/status`, token),
+        askControl ? fetchJson($, `${base}/me/control`, token, log, used) : Promise.resolve(null),
+        fetchJson($, `${base}/me/runs/status`, token, log, used),
       ])
       if (status.status !== 401) break
     }
@@ -556,7 +649,7 @@ async function pollOnce($: EngineInterface, configured: string, base: string): P
     next = { ...lastControl, error: `reconnecting… (Swarm2 ${failed.status ? `HTTP ${failed.status}` : 'unreachable'}; showing data from ${Math.round((Date.now() - lastControlAt) / 1000)} s ago)`, checkedAt: lastControl.checkedAt }
   } else {
     const failed = control && control.status !== 404 && control.status !== 403 ? control : status
-    await fail($, failed.status ? `Swarm2 answered HTTP ${failed.status}` : 'Swarm2 unreachable')
+    await fail($, failed.status ? `Swarm2 answered HTTP ${failed.status}` : `Swarm2 unreachable${'error' in failed ? ` (${failed.error})` : ''}`)
     return isTransient(failed.status) ? 'transient' : 'final'
   }
   lastMessages = next.messages
@@ -586,18 +679,26 @@ export const register: Register = (on, options) => {
     await $.command.register({ name: 'swarm2-local', description: 'Allow (on) or block (off, the default) local edits to Swarm2 repos in this session' })
     await $.command.register({ name: 'swarm2-doctor', description: 'Report the Swarm2 plugin\'s host, connection and state; "check" also asks the server\'s readiness' })
     commandsRegistered = true
-    await initGuard($)
-    // a plain-text token from an older version moves to secure storage; until it can, the person is asked to re-enter it
-    // (only a token of this origin and profile, and never over a configured token that outranks it)
-    const migration = await migratePlainToken($, { ...connectionContext(), configured: token }, migrated => {
-      token = migrated
-      setConfiguredToken(migrated)
-    })
-    if (migration === 'migration_required') $.ui.toast(MIGRATION_REQUIRED_MESSAGE)
+    // The pane and the poll start first, with the best token there is now: a guard init or a migration that hangs on secure
+    // storage or throws once kept the loop from ever starting. Both run after, in parallel, each bounded and caught.
+    guardSettled = false
     void $.ui.open({ id: PANE, title: TITLE })
     disposePoll() // a session that starts again (/clear, resume) never keeps the previous one's timers
     void poll($, token, base)
-    lifecycle($).every(POLL_MS, () => void poll($, token, base))
+    startLoop($, () => token, base)
+    await Promise.all([
+      startupStep($, 'guard', () => initGuard($)).finally(() => { guardSettled = true }),
+      // a plain-text token from an older version moves to secure storage; until it can, the person is asked to re-enter it
+      // (only a token of this origin and profile, and never over a configured token that outranks it). A token it
+      // activates later is used from the next tick: its new identity drops the answers of the old one (enter()).
+      startupStep($, 'migration', () => migratePlainToken($, { ...connectionContext(), configured: token }, migrated => {
+        token = migrated
+        setConfiguredToken(migrated)
+      }).then(migration => {
+        if (migration === 'migration_required') $.ui.toast(MIGRATION_REQUIRED_MESSAGE)
+        return migration
+      })),
+    ])
     return next(e)
   })
 
@@ -657,7 +758,8 @@ export const register: Register = (on, options) => {
 
   on('command.run', { command: 'swarm2-doctor' }, async ($, e) => {
     const arg = e.args.trim()
-    if (arg && arg !== 'check') return { text: 'Usage: /swarm2-doctor [check]' }
+    if (arg && arg !== 'check' && arg !== 'log') return { text: 'Usage: /swarm2-doctor [check | log]' }
+    if (arg === 'log') return { text: formatLog(snapshot(life?.looping ?? false)) }
     // the token is reduced to set / not set here; it never enters the report
     const tokenSet = await tokenCandidates($, token).then(c => c.length > 0, () => null)
     const facts = await gatherDoctor($, {
@@ -665,6 +767,7 @@ export const register: Register = (on, options) => {
       guard: await isLocalOn($).then(local => ({ on: !local, envOverride: isEnvOverride() }), () => null),
       lastFeedSuccessAt: life ? life.lastSuccessfulDataAt : undefined,
       lastReportAckAt: lastReportAck(),
+      poll: snapshot(life?.looping ?? false),
       check: arg === 'check',
     })
     return { text: formatDoctorReport(buildDoctorReport(facts)) }
@@ -672,8 +775,9 @@ export const register: Register = (on, options) => {
 
   on('command.run', { command: 'swarm2' }, async $ => {
     await $.ui.open({ id: PANE, title: TITLE })
+    const restarted = startLoop($, () => token, base)
     await poll($, token, base)
-    return { text: 'Swarm2 pane opened.' }
+    return { text: restarted ? 'Swarm2 pane opened; automatic polling restarted.' : 'Swarm2 pane opened.' }
   })
 
   on('ui.render', { component: 'Pane', requestId: PANE }, async ($, e) => {
@@ -1139,7 +1243,8 @@ export const register: Register = (on, options) => {
         {costNote && <Text dimColor wrap="wrap">Costs: {costNote}.</Text>}
         <Text> </Text>
         <Text dimColor color={stale ? 'yellow' : undefined}>
-          {f.checkedAt ? `${stale ? 'stale · ' : ''}updated ${clock(f.checkedAt)}` : 'connecting…'}
+          {f.checkedAt ? `${stale ? 'stale · ' : ''}updated ${clock(f.checkedAt)}` : ''}
+          {headerText(snapshot(life?.looping ?? false), f.checkedAt !== null)}
           {f.source === 'status' ? ' · basic feed' : ''}
           {` · plugin v${PLUGIN_VERSION}`}
           {newest ? <Text color="yellow">{` (latest v${newest})`}</Text> : ''}

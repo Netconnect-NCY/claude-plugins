@@ -174,10 +174,21 @@ shows runs only.
 `/swarm2-doctor` prints one plain-text report (`hooks/doctor.ts`, tests in `test/plugin/doctor.test.ts`):
 
 - **Header lines:** host version and surface, plugin / package / skill names and versions, service URL and profile, the status token as `set (redacted)` or `not set`, MCP server state (`connected` or `not connected (<reason>)`), mod state (commands registered, panel `open` / `open (not placed)` / `closed`, guard `on` / `off`, with `SWARM2_LOCAL_EDITS` named when it is the override), the age of the last successful feed poll (`never this session` before the first), and the age of the last acknowledged plugin report (`none this session`).
+- **Poll diagnostics** (`hooks/diagnostics.ts`, kept in memory only, tests in `test/plugin/diagnostics.test.ts` and `tests/startup.test.tsx`):
+  - `Poll loop:` `running (timer active)` or `not running (no timer; run /swarm2)`, and `poll in flight for N s` / `no poll in flight`.
+  - `Attempts:` total attempts, consecutive failures, and how long ago the plugin loaded.
+  - `Last attempt:` its age, outcome (`ok`, `final`, `transient`) and duration, each request (`/me/control`, `/me/runs/status`) as `HTTP <status> in <ms> ms`, `timeout after 20 s` or an error class (`network`, `dns`, `tls`, `timeout`, `abort`, `json_parse`, `schema`) with a short redacted message, and the token candidate used as `token #<n> (configured|stored)`: an index and a source only, never the token or any part of it.
+  - `Last error:` the newest failed request among the last 20 attempts.
+  - `Latency:` p50 and max over the answered requests of the last 20 attempts.
+  - `Start-up:` the guard init and the token migration, each `ok`, `timeout`, `error <class>` or `running`, with its duration. Both run after the pane and the poll loop started, in parallel, each bounded to 5 s: neither can hold or stop polling.
+  - `Likely cause:` the next step: no token or token rejected → `/swarm2-token`; loop not running → `/swarm2`; slow server → the latency; unreachable → network/VPN; parse or schema error → a plugin/server version mismatch (both versions shown); else `none found — the feed works`.
+- **`/swarm2-doctor log`:** the last 20 attempts as a table (`ago`, `outcome`, `control`, `status`, `token`).
 - **Server readiness:** `not checked (run /swarm2-doctor check)` by default. `/swarm2-doctor check` reads the public `GET <baseUrl>/readyz` once (4 s timeout, no retry) and reports `ready`, `not ready` or `unreachable`, with the HTTP status when there is one. **No credential is sent** to `/readyz`.
 - **Try:** repair commands, only when something is wrong and only on a CLI, desktop or IDE host: `/mcp` (server not connected), `/swarm2-token s2s_…` (token not set), `/plugin` (commands not registered). On headless, web/mobile and unknown hosts the section is never printed.
 
-**Unknown stays unknown.** A fact that no host API answers (for example the host application's name, or the skill's version, which the skill does not declare) or whose lookup fails is printed as `unknown`, never guessed. The token is never part of the report, only whether one is set. Any argument other than `check` prints `Usage: /swarm2-doctor [check]`.
+**Unknown stays unknown.** A fact that no host API answers (for example the host application's name, or the skill's version, which the skill does not declare) or whose lookup fails is printed as `unknown`, never guessed. The token is never part of the report, only whether one is set. Any argument other than `check` or `log` prints `Usage: /swarm2-doctor [check | log]`.
+
+Each feed request is bounded to 20 s on the client and then recorded as `timeout`. The pane's footer shows `connecting… (N s, waiting for Swarm2)` while the first poll runs, the last failure's reason (`last try: HTTP 503`, `last try: timeout after 20 s`, `last try: network error`), and `not polling: run /swarm2` when the poll timer is gone; `/swarm2` starts it again.
 
 ## Status token storage and handling
 

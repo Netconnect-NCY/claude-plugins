@@ -111,8 +111,13 @@ export class PollLifecycle {
   every(ms: number, fn: () => void): void {
     if (this.disposed) return
     const t = this.opts.timers.every(ms, fn)
-    if (t) this.timers.add(t)
+    if (t) { this.timers.add(t); this.loop = t }
   }
+
+  /** Whether the poll interval runs (started, not disposed): /swarm2 starts it again when not. */
+  get looping(): boolean { return !this.disposed && this.loop !== null }
+
+  private loop: Timer | null = null
 
   /** Tracks a timer started elsewhere (the spinner), so dispose ends it too. */
   track(t: Timer | undefined | null): void {
@@ -131,6 +136,7 @@ export class PollLifecycle {
     this.disposed = true
     this.current = null
     this.backingOff = false
+    this.loop = null
     for (const t of this.timers) t.cancel()
     this.timers.clear()
     for (const wake of this.sleepers) wake(false)
