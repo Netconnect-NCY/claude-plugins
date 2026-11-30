@@ -9,7 +9,7 @@ import { STORED_SCOPE_KEY, STORED_TOKEN_KEY, ownStoredToken } from './token-sele
 /** The `/config` row of the sensitive manifest field: `<plugin>.<field>`. */
 export const SECURE_TOKEN_KEY = 'swarm2.statusToken'
 
-/** 'saved': the secure copy reads back equal. 'migration_required': not stored securely; the person re-enters it in /config. */
+/** 'saved': the secure copy reads back equal. 'migration_required': not stored securely; the person re-enters it through /plugin → swarm2 → Configure options. */
 export type SecureSaveResult = 'saved' | 'migration_required'
 /**
  * 'none': no plain copy of this service's own (nothing to do, also on a re-run; one saved for another origin or profile
@@ -23,7 +23,7 @@ export type MigrationResult = 'none' | 'kept' | 'migrated' | 'migration_required
 export type MigrationContext = { base: string; profile: string; configured: string }
 
 export const MIGRATION_REQUIRED_MESSAGE =
-  'Swarm2 status token: migration_required — it could not be moved to secure storage. Re-enter it in /config (Swarm2 status token, a masked field).'
+  'Swarm2 status token: migration_required — it could not be moved to secure storage. Re-enter it: /plugin → swarm2 → Configure options → Swarm2 status token (masked field), then /reload-plugins.'
 
 /**
  * The secure row's current value, or null when there is no row or its value is not a string (an absent or unreadable

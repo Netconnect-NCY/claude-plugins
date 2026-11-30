@@ -128,6 +128,8 @@ On `plan_only_client_required`, do not retry and do not try to work around it. I
 
 Keep the guard on (no `/swarm2-local on`, no `SWARM2_LOCAL_EDITS`), ensure the plugin has its status token through the supported browser/plugin setup, and retry only after a fresh report. Never request the token in chat.
 
+- **Antigravity (App, `agy` CLI, IDE):** install or update the swarm2 Antigravity plugin, keep its guard on (no `SWARM2_LOCAL_EDITS`), and let its session-start hook send the plugin report (client `antigravity`), which needs the user's status token in `SWARM2_STATUS_TOKEN` or the plugin data folder. Whether the server accepts that report for the gate is not confirmed; if the refusal stays, report its exact reason. Do not assume slash commands exist there. Never request the token in chat.
+
 - **Remote ChatGPT/Claude connector:** use the host's normal reconnect flow to establish a fresh MCP connection, then check the gate once. If it remains refused, report the exact safe error reason for operator diagnosis of the connector identity and current-request binding. Do not prescribe CLI installation to a remote chat user. Do not forge `clientInfo`, copy/replay session tokens, or change the accepted-client configuration to evade a refusal; any operator configuration change requires separate authorization and evidence.
 
 `swarm_capabilities`, `swarm_projects`, `swarm_open_project` and `swarm_credentials_status` remain available for orientation and expose a `client_gate` notice when applicable. These reads do not lift a refusal. An installed skill or package alone proves neither an authenticated MCP connection nor ChatGPT web compatibility.

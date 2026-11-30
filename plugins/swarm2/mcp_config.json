@@ -1,0 +1,8 @@
+{
+  "mcpServers": {
+    "swarm2": {
+      "serverUrl": "https://swarm2-mcp.netconnect.ro/mcp",
+      "oauth": { "clientId": "swarm2-mcp" }
+    }
+  }
+}

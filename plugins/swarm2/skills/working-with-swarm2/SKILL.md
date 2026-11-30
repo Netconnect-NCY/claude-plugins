@@ -9,7 +9,7 @@ Swarm2 stores project plans, decisions, handoffs and runs in PostgreSQL and exec
 
 ## Hard rule: Swarm2 holds your working notes
 
-Keep no working notes in local files (LEDGER.md, TODO, scratch). A client switch (Claude Code, Codex, web) must lose nothing.
+Keep no working notes in local files (LEDGER.md, TODO, scratch). A client switch (Claude Code, Codex, Antigravity, web) must lose nothing.
 
 1. **Session start, before any work:** call `swarm_open_project`, read the latest project checkpoint (open `next_actions`, open questions, watched PRs/CI, pending deploys) and continue from it.
 2. **Write immediately:** every owner decision, commitment, follow-up, watched PR/CI run and pending deploy goes to Swarm2 at once: `swarm_checkpoint` project-level `next_actions` / `open_questions`, `swarm_task_submit` for work, `swarm_memory_propose` with type `decision` for decisions. Never only in a local file, chat or TODO.

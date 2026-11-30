@@ -1,0 +1,14 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" width="256" height="256" role="img" aria-label="Swarm2">
+  <!-- 10% transparent margin: the tile spans 26..230 -->
+  <rect x="26" y="26" width="204" height="204" rx="44" fill="#1f5fbf"/>
+  <g fill="#ffffff">
+    <circle cx="88" cy="96" r="18"/>
+    <circle cx="168" cy="96" r="18"/>
+    <circle cx="128" cy="164" r="18"/>
+  </g>
+  <g stroke="#ffffff" stroke-width="10" stroke-linecap="round" opacity="0.85">
+    <line x1="88" y1="96" x2="168" y2="96"/>
+    <line x1="88" y1="96" x2="128" y2="164"/>
+    <line x1="168" y1="96" x2="128" y2="164"/>
+  </g>
+</svg>

@@ -1,0 +1,27 @@
+{
+  "name": "swarm2",
+  "displayName": "Swarm2",
+  "version": "0.6.202",
+  "description": "Swarm2 in Antigravity: the Swarm2 MCP server (Keycloak OAuth), the working-with-swarm2 skill, and a guard that keeps code changes to Swarm2 repos on Swarm2 runs.",
+  "author": {
+    "name": "Netconnect-NCY",
+    "url": "https://swarm2-mcp.netconnect.ro/"
+  },
+  "homepage": "https://swarm2-mcp.netconnect.ro/",
+  "repository": "https://github.com/Netconnect-NCY/claude-plugins",
+  "license": "UNLICENSED",
+  "keywords": [
+    "swarm2",
+    "mcp",
+    "keycloak",
+    "coding",
+    "agents",
+    "delegation"
+  ],
+  "logo": "assets/logo.svg",
+  "suggestedPrompts": [
+    "Show my Swarm2 runs and what needs my attention",
+    "Plan this change and send it to Swarm2 with swarm_plan_propose",
+    "Submit this task to Swarm2 and follow the run"
+  ]
+}
