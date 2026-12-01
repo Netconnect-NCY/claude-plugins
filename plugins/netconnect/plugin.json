@@ -1,7 +1,7 @@
 {
   "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
   "name": "netconnect",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "description": "Choose, connect and check the NetConnect services you need in your current AI client.",
   "author": {
     "name": "Netconnect-NCY",

@@ -31,7 +31,14 @@ Start a session that has loaded the installed plugin, then ask it to use the
 NetConnect setup skill. The package also declares an onboarding skill for
 clients that expose a **Setup** action.
 
-## ChatGPT
+## ChatGPT / Codex desktop
+
+If the NetConnect marketplace is already available in your desktop client,
+[open the NetConnect Setup install flow](codex://plugins/install/netconnect?marketplace=netconnect-claude-plugins).
+If the marketplace is missing, see the
+[desktop setup guide](https://github.com/Netconnect-NCY/claude-plugins#chatgpt--codex-desktop).
+
+## ChatGPT web
 
 Use **NetConnect Setup** when it is available in your account or workspace's
 plugin directory. A workspace administrator can import this marketplace from

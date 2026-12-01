@@ -47,7 +47,10 @@ Open the selected, verified catalog entry with
 `/plugin install <plugin-name>@netconnect`, review it and choose **Install for
 you** unless the user requested another scope. Follow the client's reload
 guidance, then open `/mcp`, select the actual service entry and complete sign-in.
-Refreshing the catalog is separate from updating an installed plugin.
+Refreshing the catalog is separate from updating an installed plugin. In a
+recent Claude Code terminal installation, `claude plugin install <plugin-name>
+--marketplace Netconnect-NCY/claude-plugins` adds the catalog and installs the
+selected package in one command.
 
 To rerun this guide use `/netconnect:setup` after this plugin is loaded. For
 Claude Desktop/Cowork, use that surface's actual plugin/connector interface;
@@ -68,7 +71,11 @@ Install the selected, verified entry with
 `codex plugin add <plugin-name>@netconnect-claude-plugins`.
 Use `codex mcp list` to inspect the real server names, then
 `codex mcp login <server-name>` only for a connection that needs authentication.
-Use the current client's supported update/reload action when necessary. Start
+If Sunday or Swarm2 is missing after installation, see the marketplace's
+[Codex CLI connection help](https://github.com/Netconnect-NCY/claude-plugins#codex-cli-connection-help).
+Reuse a working connection before adding a direct one. To refresh the catalog,
+run `codex plugin marketplace upgrade netconnect-claude-plugins`, then update
+the selected package using the client's install action. Start
 a session that loads newly installed skills before testing those skills.
 
 The native catalog alias is `netconnect-claude-plugins`; Claude's alias is

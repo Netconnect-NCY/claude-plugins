@@ -1,169 +1,148 @@
-# NetConnect AI plugin marketplace
+# NetConnect plugin marketplace
 
-This repository is a catalog of NetConnect plugins and their installation sources.
-Add the catalog once in each supported client, install the plugins you need, then
-authenticate each service with your own account. Adding a marketplace does not
-grant service permissions or install every plugin automatically.
+Choose a plugin, install it in your client, then sign in with your own NetConnect
+account. If you already have a working connection to that service, reuse it.
 
-**Marketplace source:** `https://github.com/Netconnect-NCY/claude-plugins.git`
-
-| Client | Catalog name | Catalog file |
+| I want to… | Choose | Before you install |
 | --- | --- | --- |
-| Claude Code | `netconnect` | [Claude catalog](.claude-plugin/marketplace.json) |
-| Codex / supported OpenAI Git marketplace import | `netconnect-claude-plugins` | [Native catalog](.agents/plugins/marketplace.json) |
+| Get help picking and connecting services | [NetConnect Setup](plugins/netconnect/README.md) (`netconnect`) | The guide opens in your AI client. It has no service sign-in of its own. |
+| Find tickets, projects and reports | [Sunday](plugins/sunday/README.md) (`sunday`) | A Sunday account with access to your work. |
+| Work with coding projects | [Swarm2](plugins/swarm2/README.md) (`swarm2`) | A Swarm2 account and access to your project. |
+| Use the Fleet connection | [SSH-Fleet Connect](plugins/ssh-fleet-connect/README.md) (`ssh-fleet-connect`) | A Fleet role. The package source is public. |
+| Use Fleet with engineering skills and Claude hooks | [SSH-Fleet](https://github.com/Netconnect-NCY/ssh-fleet-plugin) (`ssh-fleet`) | GitHub read access to the private package and a Fleet role. Choose one Fleet package per client. |
+| Follow project delivery checkpoints | [Golden Path](https://github.com/Netconnect-NCY/golden-path) (`golden-path`) | GitHub read access to the private package. It has no bundled service sign-in. |
+| Work in Odoo | An existing Odoo connection, where available | A generic marketplace package is pending. Ask your workspace admin which Odoo connection is available to you. |
 
-The different names are intentional. Use the name for your client in installation
-commands; a plugin installed by Codex CLI does not automatically become a ChatGPT
-web cloud connection.
+## Install in your client
 
-## Start with guided setup
+[Claude Code](#claude-code) · [Codex CLI](#codex-cli) ·
+[ChatGPT / Codex desktop](#chatgpt--codex-desktop) ·
+[ChatGPT web](#chatgpt-web) · [Claude Desktop / Cowork](#claude-desktop--cowork)
 
-The optional **NetConnect Setup** plugin helps you choose the services you need,
-reuse existing connections, complete each service's sign-in, and verify a small
-read operation. It contains one shared setup skill and no MCP connection or
-automatic install-all action.
+### Claude Code
 
-In Claude Code, after adding the catalog, run:
-
-```text
-/plugin install netconnect@netconnect
-/netconnect:setup
-```
-
-In Codex CLI, after adding the catalog, run:
-
-```bash
-codex plugin add netconnect@netconnect-claude-plugins
-```
-
-Then ask a session that has loaded the plugin: **“Help me connect the NetConnect
-services I need.”** Clients that expose the package's **Setup** action use the
-same skill. In ChatGPT, select **NetConnect Setup** when a verified imported or
-published entry is available in your account or workspace. See the
-[setup package guide](plugins/netconnect/README.md).
-
-Setup reports package availability, authentication, acting identity and a tested
-operation separately. Each service retains its own permissions and connection
-flow. The plugin does not publish cloud apps, grant repository access or make a
-connection in one client available in another.
-
-## Available packages and prerequisites
-
-The [maintainer inventory](catalog/plugin-readiness.json) is the source of truth
-for expected catalog entries, package ownership, access requirements and pending
-work. A listing means the package is discoverable; it is not evidence of a clean
-installation or successful OAuth login for every client or user.
-
-| Plugin | Purpose | Claude catalog | Native catalog | Prerequisites and current limits |
-| --- | --- | --- | --- | --- |
-| `netconnect` | Guided setup and connection readiness checks | Listed | Listed | Skills only; host import/install still needs verification. No bundled service connection or access grant. |
-| `swarm2` | Plan, delegate and review remote coding work | Listed | Listed | Service sign-in; native loading/authentication repairs still need canonical-source verification. |
-| `sunday` | Tickets, projects and work reports | Listed | Listed | Service sign-in; portable and compatibility package checks are available. |
-| `ssh-fleet` | Fleet connection, network operations skills and Claude-specific hooks | Listed | Listed | **Private GitHub repository read access**, then service sign-in. Private package content stays in its source repository. |
-| `ssh-fleet-connect` | Fleet connection only | Listed | Listed | Public package; service sign-in. An alternative to `ssh-fleet` for the same connection. |
-| `golden-path` | Generic project delivery checkpoints | Listed | Listed | Private GitHub access; self-contained skills-only package 0.7.0. Native source is pinned; live host import is unverified. |
-| `odoo` | Business application integration | Not packaged | Not packaged | A generic validated package is pending. An existing connected account is separate from catalog availability. |
-
-**Install either `ssh-fleet` or `ssh-fleet-connect` for one fleet connection.**
-Installing both can expose duplicate tools. Connection-only users do not need
-access to the private engineering skill repository.
-
-The current Codex loader accepts Claude-compatible manifests and discovers a
-root `.mcp.json` when a compatibility manifest does not explicitly declare its MCP
-configuration. A missing portable `plugin.json` or explicit `mcpServers` field is
-therefore not, by itself, an incompatibility. This supports the existing
-SSH-Fleet layouts. See the [official package formats](https://developers.openai.com/plugins/build/plugins)
-and [GitHub marketplace import guide](https://learn.chatgpt.com/docs/enterprise/plugin-management).
-Actual authentication and runtime behavior still require a client test.
-
-## Install in Claude Code
-
-Run inside Claude Code:
+Run these inside Claude Code. The example installs NetConnect Setup. Replace
+the second command's first `netconnect` with the package you picked above.
 
 ```text
 /plugin marketplace add Netconnect-NCY/claude-plugins
-/plugin install swarm2@netconnect
-/plugin install sunday@netconnect
+/plugin install netconnect@netconnect
 ```
 
-For the public fleet connection-only package:
+On recent Claude Code releases, you can add the marketplace and install the
+selected package from your terminal in one command:
 
-```text
-/plugin install ssh-fleet-connect@netconnect
+```bash
+claude plugin install netconnect --marketplace Netconnect-NCY/claude-plugins
 ```
 
-If you have read access to the private engineering package, install
-`ssh-fleet@netconnect` instead. For the generic delivery skills, install
-`golden-path@netconnect`; its private source also requires GitHub read access.
+Reload when prompted. Run `/netconnect:setup` for guided setup, or open `/mcp`,
+choose your service and complete its browser sign-in. Swarm2's Claude Code
+package has a default production URL and an optional pane token. Follow the
+[Swarm2 setup guide](plugins/swarm2/README.md) for its configuration prompts.
+[Claude Code plugin installation](https://code.claude.com/docs/en/plugins/install)
 
-Reload or restart the session as the client requests. Open `/mcp`, choose the
-service and complete its browser sign-in. Use the actual server name shown by the
-client; plugin connections may have a prefix. Verify the connection with a small
-read-only operation before relying on it.
+### Codex CLI
 
-To refresh the catalog:
-
-```text
-/plugin marketplace update netconnect
-```
-
-For third-party automatic updates, use `/plugin` → **Marketplaces** → `netconnect`
-→ **Enable auto-update**, where your Claude Code version provides it. Updating
-the catalog and installing a plugin update are separate client operations.
-
-## Install in Codex CLI
-
-Run in a terminal:
+Run these in your terminal. Replace the first `netconnect` in the second
+command with your chosen package name.
 
 ```bash
 codex plugin marketplace add Netconnect-NCY/claude-plugins
-codex plugin add swarm2@netconnect-claude-plugins
-codex plugin add sunday@netconnect-claude-plugins
+codex plugin add netconnect@netconnect-claude-plugins
 ```
 
-Choose one fleet package:
+Open a fresh session and ask **“Help me connect the NetConnect services I need.”**
+For MCP packages, check `codex mcp list`. If your service is listed and needs
+OAuth, run `codex mcp login <server-name>` using the listed name.
 
-```bash
-codex plugin add ssh-fleet-connect@netconnect-claude-plugins
+If Sunday or Swarm2 is missing from `codex mcp list`, see
+[Codex CLI connection help](#codex-cli-connection-help).
+
+### ChatGPT / Codex desktop
+
+Open **Plugins** and look for the package under your workspace's available
+plugins. If you already added the marketplace, these links open the desktop
+install flow for
+[NetConnect Setup](codex://plugins/install/netconnect?marketplace=netconnect-claude-plugins),
+[Sunday](codex://plugins/install/sunday?marketplace=netconnect-claude-plugins),
+[Swarm2](codex://plugins/install/swarm2?marketplace=netconnect-claude-plugins)
+or [SSH-Fleet Connect](codex://plugins/install/ssh-fleet-connect?marketplace=netconnect-claude-plugins).
+If the marketplace is unknown, the link opens the Plugins page.
+[Desktop install links](https://learn.chatgpt.com/docs/app/commands#plugin-install)
+
+Where workspace GitHub import is enabled, an admin can import
+`https://github.com/Netconnect-NCY/claude-plugins` from `main` and review the
+entries for publication. The native marketplace name is `netconnect-claude-plugins`.
+GitHub access to private sources and service permissions are configured
+separately. [Workspace import guide](https://learn.chatgpt.com/docs/enterprise/plugin-management)
+
+### ChatGPT web
+
+Find your service in **Plugins**, select the available cloud entry, then connect
+with your own account. If it is missing, ask your workspace admin about
+availability. If it is marked **Desktop only**, use the desktop app or a cloud
+entry for the same service. Where custom MCP is enabled, follow your service's
+cloud connection guide. [Sunday web setup](plugins/sunday/README.md#chatgpt-web) ·
+[Custom MCP connections](https://help.openai.com/en/articles/12584461-connecting-custom-mcp-servers-in-chatgpt)
+
+### Claude Desktop / Cowork
+
+Use the marketplace or connector controls available in your client.
+[SSH-Fleet Connect for Cowork](plugins/ssh-fleet-connect/README.md#install-in-claude-desktop) ·
+[Sunday remote connector](plugins/sunday/README.md#claude-desktop)
+
+## Check the connection
+
+Start a fresh chat with the plugin enabled and try one small read.
+
+| Service | First check |
+| --- | --- |
+| Sunday | Ask “Who am I in Sunday?” using the `get_me` tool. |
+| Swarm2 | Ask “What can my current Swarm2 account do?” using `swarm_capabilities`. |
+| SSH-Fleet | Ask for your Fleet identity or available capabilities. |
+| Golden Path | Ask the client to load the Golden Path skill and show its starting checkpoint. |
+
+| If you see… | Try… |
+| --- | --- |
+| Package missing or old | Refresh the marketplace, then update the package and reload. Claude Code uses `/plugin marketplace update netconnect`. Codex CLI uses `codex plugin marketplace upgrade netconnect-claude-plugins`. |
+| Private repository inaccessible | Check GitHub access for the account used by your client. For Fleet connection-only access, choose the public SSH-Fleet Connect package. |
+| Installed, but the service or tools are missing | Check the plugin is enabled, reload the client, then check whether the service is listed in its connection settings. Consult the client-specific notes above. |
+| Sign-in expired | Reconnect in the same client with your NetConnect account. |
+| Signed in but access denied | Ask the service admin about the specific operation or resource. Include the service name and error. |
+| Duplicate tools | Identify which connection works, then disable the duplicate through your client's plugin or connection settings. |
+
+For a marketplace problem, include your client and version, plugin name, and the
+error with account details and tokens removed. [Marketplace issue tracker](https://github.com/Netconnect-NCY/claude-plugins/issues)
+
+## Codex CLI connection help
+
+On Codex CLI 0.172.0, all six packages installed in a clean profile with the
+required GitHub access. Fleet appeared in `codex mcp list`. Sunday and Swarm2
+were absent from that list.
+
+**Swarm2.** If the server is absent and you have no existing Swarm2 connection,
+you can keep the marketplace package for its skill and add these entries to
+your Codex user `config.toml`.
+
+```toml
+[mcp_servers.swarm2]
+url = "https://swarm2-mcp.netconnect.ro/mcp"
+
+[mcp_servers.swarm2.oauth]
+client_id = "swarm2-mcp"
+callback_port = 33418
 ```
 
-Or, with private repository access:
+Run `codex mcp login swarm2` and complete the browser prompt. This
+configuration reached the OAuth authorization URL in the clean-profile check.
+Project-specific client requirements are described in the
+[Swarm2 client guide](plugins/swarm2/README.md#codex--openai).
 
-```bash
-codex plugin add ssh-fleet@netconnect-claude-plugins
-```
-
-The delivery skills are also available to users with private source access:
-
-```bash
-codex plugin add golden-path@netconnect-claude-plugins
-```
-
-Complete the authentication prompt. Inspect the registered server names with
-`codex mcp list`; if a service needs sign-in, use `codex mcp login <server-name>`
-with the exact name your client lists. Package source access and service OAuth are
-separate: signing into NetConnect does not grant private GitHub read access.
-
-## ChatGPT Desktop, workspace import and ChatGPT web
-
-In clients or workspaces that support importing a GitHub plugin marketplace,
-use the repository source above and the `main` branch. If the dialog offers
-sparse paths, leave them empty to import the catalog. The native catalog name is
-`netconnect-claude-plugins`. A workspace administrator controls workspace import,
-publication and member availability; see the
-[official import guide](https://learn.chatgpt.com/docs/enterprise/plugin-management).
-
-**For ChatGPT web, use a cloud plugin available to your account or workspace.**
-Install/connect that entry and complete the service sign-in. Where custom MCP
-connections are enabled, create the service's cloud connection through ChatGPT's
-connection flow. A GitHub or CLI installation alone does not create that cloud
-connection; an imported entry may still be marked **Desktop only**.
-
-The repository does not publish or verify every user's cloud plugin. Refer to
-the [Sunday client guide](plugins/sunday/README.md) and the service's current
-connection instructions. For other Swarm2 clients, including Antigravity, use the
-[canonical client guides](https://github.com/Netconnect-NCY/swarm2-mcp/tree/main/docs/clients)
-and confirm their publication prerequisites before treating them as available.
+**Sunday.** A direct Codex CLI login returned an OAuth issuer mismatch during
+discovery. Use your existing Sunday connection, Claude Code, or the
+[ChatGPT web setup](plugins/sunday/README.md#chatgpt-web) while that route is
+unavailable.
 
 ## What validation proves
 
@@ -179,7 +158,7 @@ These independent checks answer different questions:
 
 Neither catalog validation nor a public HTTP response proves successful OAuth,
 tenant selection, all service permissions, or compatibility on every platform.
-The inventory intentionally records unperformed live checks as `not_tested`.
+The inventory records the observed CLI package checks and leaves unperformed OAuth and service reads as `not_tested`.
 An HTTP authentication challenge can indicate a reachable protected service;
 it is not the same as an authenticated successful call.
 

@@ -42,7 +42,7 @@
           "listed": true,
           "package_status": "repairs_pending",
           "manifest": ".claude-plugin/plugin.json",
-          "reason": "Existing compatible-format listing; native loading, OAuth metadata and publication repairs require canonical-source verification."
+          "reason": "CLI package installed, but the server was absent from the clean-profile MCP list. The direct configuration reached the OAuth authorization URL."
         }
       },
       "cloud": {
@@ -50,7 +50,14 @@
       },
       "live_checks": {
         "oauth": "not_tested",
-        "read_operation": "not_tested"
+        "read_operation": "not_tested",
+        "cli_install": {
+          "claude_code_2.1.326": "passed",
+          "codex_0.172.0": "passed",
+          "source_access": "public"
+        },
+        "codex_0.172.0_mcp_list": "server_absent_after_package_install",
+        "codex_0.172.0_direct_oauth_start": "authorization_url_returned"
       },
       "tenant_context": "Read the authenticated user's capabilities, project context and organization/project instructions from MCP. Keep deployment-specific policy out of reusable instructions."
     },
@@ -76,7 +83,8 @@
         "codex": {
           "listed": true,
           "package_status": "compatible",
-          "manifest": ".codex-plugin/plugin.json"
+          "manifest": ".codex-plugin/plugin.json",
+          "reason": "CLI package installed, but the server was absent from the clean-profile MCP list. Direct CLI OAuth discovery also returned an issuer mismatch."
         }
       },
       "cloud": {
@@ -84,7 +92,14 @@
       },
       "live_checks": {
         "oauth": "not_tested",
-        "read_operation": "not_tested"
+        "read_operation": "not_tested",
+        "cli_install": {
+          "claude_code_2.1.326": "passed",
+          "codex_0.172.0": "passed",
+          "source_access": "public"
+        },
+        "codex_0.172.0_mcp_list": "server_absent_after_package_install",
+        "codex_0.172.0_direct_oauth_start": "issuer_mismatch"
       },
       "tenant_context": "Use get_me, list_docs and get_doc from the authenticated connection for identity and service guidance."
     },
@@ -118,7 +133,12 @@
       },
       "live_checks": {
         "oauth": "not_tested",
-        "read_operation": "not_tested"
+        "read_operation": "not_tested",
+        "cli_install": {
+          "claude_code_2.1.326": "passed",
+          "codex_0.172.0": "passed",
+          "source_access": "Private packages were tested with existing GitHub read access."
+        }
       },
       "tenant_context": "Resolve fleet identity, permissions, memory and operational context through the authenticated service. Private source content remains private."
     },
@@ -152,7 +172,12 @@
       },
       "live_checks": {
         "oauth": "not_tested",
-        "read_operation": "not_tested"
+        "read_operation": "not_tested",
+        "cli_install": {
+          "claude_code_2.1.326": "passed",
+          "codex_0.172.0": "passed",
+          "source_access": "public"
+        }
       },
       "alternatives": [
         "ssh-fleet"
@@ -191,7 +216,12 @@
       },
       "live_checks": {
         "oauth": "not_applicable",
-        "read_operation": "not_tested"
+        "read_operation": "not_tested",
+        "cli_install": {
+          "claude_code_2.1.326": "passed",
+          "codex_0.172.0": "passed",
+          "source_access": "Private packages were tested with existing GitHub read access."
+        }
       },
       "tenant_context": "Discover organization policy and integration targets at runtime from authorized context. The source remains private; no MCP connection or credentials are bundled.",
       "static_checks": {
@@ -261,7 +291,12 @@
       "live_checks": {
         "host_install": "not_tested",
         "oauth": "not_applicable",
-        "read_operation": "not_applicable"
+        "read_operation": "not_applicable",
+        "cli_install": {
+          "claude_code_2.1.326": "passed",
+          "codex_0.172.0": "passed",
+          "source_access": "public"
+        }
       },
       "tenant_context": "Skills-only onboarding. Discover available service connections and the caller context at runtime. Do not store account data, enable every service or grant service permissions."
     }
