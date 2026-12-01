@@ -66,7 +66,11 @@ class MarketplaceTests(unittest.TestCase):
         self.assert_invalid("missing required products: odoo")
 
     def test_duplicate_catalog_entry_is_rejected(self):
-        self.change_json(".agents/plugins/marketplace.json", lambda d: d["plugins"].append(d["plugins"][0]))
+        def duplicate_swarm2(document):
+            plugins = document["plugins"]
+            plugins.append(next(plugin for plugin in plugins if plugin["name"] == "swarm2"))
+
+        self.change_json(".agents/plugins/marketplace.json", duplicate_swarm2)
         self.assert_invalid("duplicate plugin swarm2")
 
     def test_nonexistent_odoo_package_cannot_be_advertised(self):

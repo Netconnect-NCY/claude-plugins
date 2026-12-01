@@ -65,7 +65,9 @@ codex mcp list
 ```
 
 Complete the authentication prompt, or run `codex mcp login <server-name>` with
-the exact Sunday server name shown by your client. The native catalog is named
+the exact Sunday server name shown by your client. If the server is missing
+from the list, see the [Codex CLI connection help](https://github.com/Netconnect-NCY/claude-plugins#codex-cli-connection-help).
+The native catalog is named
 `netconnect-claude-plugins`; the Claude catalog below is named `netconnect`.
 
 ## Claude Code
