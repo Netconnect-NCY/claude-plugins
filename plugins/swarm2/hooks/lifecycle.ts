@@ -68,17 +68,80 @@ export function parseLifecycle(value: unknown): RunLifecycle | undefined {
   return { stage, detail, since: time(v.since), ...(next ? { next } : {}) }
 }
 
+/** Run.deploy.release (docs/contracts/control-feed.d.ts RunRelease): the release observation; older servers omit it. */
+export type RunRelease = {
+  intended_sha: string | null; observed_revision: string | null
+  observation: 'exact' | 'contained' | 'different' | 'unavailable' | 'unknown' | 'failed' | 'unrecorded'
+  observed_via: 'bunnyshell' | 'github_actions' | 'live_state' | 'containment' | null
+  checked_at: string | null; health: 'healthy' | 'unhealthy' | null; health_status: number | null
+  target: 'dev' | 'prod'; provider: 'bunnyshell' | 'github_actions' | 'external'; drilldown_url: string | null
+}
+const OBSERVATIONS: readonly RunRelease['observation'][] = ['exact', 'contained', 'different', 'unavailable', 'unknown', 'failed', 'unrecorded']
+const VIAS: readonly NonNullable<RunRelease['observed_via']>[] = ['bunnyshell', 'github_actions', 'live_state', 'containment']
+const sha = (v: unknown): string | null => (typeof v === 'string' && /^[0-9a-f]{40}([0-9a-f]{24})?$/.test(v) ? v : null)
+
+/** A well-formed release observation, else undefined. An observed revision without a revision identity is never invented, and an
+ * "exact" or "contained" claim without an observed revision is not trusted (read as unavailable). */
+export function parseRelease(value: unknown): RunRelease | undefined {
+  const v = record(value)
+  const parsed = OBSERVATIONS.find(o => o === v?.observation)
+  if (!v || !parsed || (v.target !== 'dev' && v.target !== 'prod')) return undefined
+  const observed = sha(v.observed_revision)
+  const observation = !observed && (parsed === 'exact' || parsed === 'contained' || parsed === 'different') ? 'unavailable' : parsed
+  const status = typeof v.health_status === 'number' && Number.isInteger(v.health_status) && v.health_status >= 100 && v.health_status <= 599 ? v.health_status : null
+  return {
+    intended_sha: sha(v.intended_sha), observed_revision: observed, observation,
+    observed_via: observed ? (VIAS.find(x => x === v.observed_via) ?? null) : null, checked_at: time(v.checked_at),
+    health: v.health === 'healthy' || v.health === 'unhealthy' ? v.health : null, health_status: status, target: v.target,
+    provider: v.provider === 'github_actions' || v.provider === 'external' ? v.provider : 'bunnyshell', drilldown_url: link(v.drilldown_url),
+  }
+}
+
+const OBSERVATION_TEXT: Record<RunRelease['observation'], string> = {
+  exact: 'matches intended', contained: 'later revision, contains the merge (recorded proof)', different: 'different revision (containment not proven)',
+  unavailable: 'unavailable', unknown: 'unknown (provider outcome unconfirmed)', failed: 'unavailable (deploy failed)', unrecorded: 'unavailable (older record)',
+}
+const VIA_TEXT: Record<NonNullable<RunRelease['observed_via']>, string> = {
+  bunnyshell: 'Bunnyshell pipeline', github_actions: 'GitHub Actions run', live_state: 'live state check', containment: 'containment check',
+}
+const PROVIDER_TEXT: Record<RunRelease['provider'], string> = { bunnyshell: 'Bunnyshell', github_actions: 'GitHub Actions', external: 'external pipeline' }
+
+export type ReleaseLines = { release: string; health: string; color: Color; url: string | null }
+
+/** The pane's release lines for a run's deployment, or null without a release observation. An older server (no release) gets the
+ * legacy revision only, labelled unverified, never as observed:
+ *   ⎇ prod via Bunnyshell · intended 1a2b3c4 · observed 1a2b3c4 matches intended · via Bunnyshell pipeline · checked 3m ago
+ *     ♥ health: healthy (HTTP 200) */
+export function releaseLines(r: { deploy?: RunDeploy }, now = Date.now()): ReleaseLines | null {
+  const d = r.deploy
+  if (!d) return null
+  const rel = parseRelease((d as RunDeploy & { release?: unknown }).release)
+  if (!rel) return d.revision && d.status === 'succeeded'
+    ? { release: `⎇ ${d.target} · revision ${d.revision.slice(0, 7)} (older server: not verified)`, health: '', color: undefined, url: d.pipeline_url } : null
+  const observed = rel.observed_revision ? `observed ${rel.observed_revision.slice(0, 7)} ${OBSERVATION_TEXT[rel.observation]}` : `observed ${OBSERVATION_TEXT[rel.observation]}`
+  const via = rel.observed_via ? `via ${VIA_TEXT[rel.observed_via]}` : rel.provider === 'external' ? 'health observation only' : null
+  const checked = rel.checked_at ? `checked ${elapsed(now - Date.parse(rel.checked_at))} ago` : 'never checked'
+  const color: Color = rel.observation === 'exact' || rel.observation === 'contained' ? 'green' : rel.observation === 'different' || rel.observation === 'failed' || rel.observation === 'unknown' ? 'red' : 'yellow'
+  return {
+    release: [`⎇ ${rel.target} via ${PROVIDER_TEXT[rel.provider]}`, `intended ${rel.intended_sha ? rel.intended_sha.slice(0, 7) : 'unknown'}`, observed, via, checked].filter(Boolean).join(' · '),
+    health: `♥ health: ${rel.health ? `${rel.health}${rel.health_status !== null ? ` (HTTP ${rel.health_status})` : ''}` : 'no record'}`,
+    color, url: rel.drilldown_url,
+  }
+}
+
 /** A well-formed Run.deploy, else undefined. */
-export function parseDeploy(value: unknown): RunDeploy | undefined {
+export function parseDeploy(value: unknown): (RunDeploy & { release?: RunRelease }) | undefined {
   const v = record(value)
   const status = DEPLOY_STATUSES.find(s => s === v?.status)
   if (!v || !status || (v.target !== 'dev' && v.target !== 'prod')) return undefined
   const revision = typeof v.revision === 'string' && /^[0-9a-f]{40}([0-9a-f]{24})?$/.test(v.revision) ? v.revision : null
+  const release = parseRelease(v.release)
   return {
     target: v.target, status,
     provider: v.provider === 'github_actions' || v.provider === 'external' ? v.provider : 'bunnyshell',
     observed: v.observed === true, started_at: time(v.started_at), finished_at: time(v.finished_at), revision,
     reason: text(v.reason, 80), pipeline_url: link(v.pipeline_url), approval_url: link(v.approval_url),
+    ...(release ? { release } : {}),
   }
 }
 

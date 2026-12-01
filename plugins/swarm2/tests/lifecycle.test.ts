@@ -1,6 +1,6 @@
 import { expect, test } from 'claude-code/testing'
 
-import { deploySummaryText, inFlight, lifecycleLine, parseDeploy, parseLifecycle, progressBar, STAGES } from '../hooks/lifecycle'
+import { deploySummaryText, inFlight, lifecycleLine, parseDeploy, parseLifecycle, parseRelease, progressBar, releaseLines, STAGES } from '../hooks/lifecycle'
 
 const NOW = Date.parse('2026-11-29T12:00:00.000Z')
 const ago = (s: number) => new Date(NOW - s * 1000).toISOString()
@@ -72,4 +72,69 @@ test('the capacity deploy summary: running, awaiting approval and queued; nothin
   expect(deploySummaryText({ running: 0, awaiting_approval: 0, queued: 0 })).toBeNull()
   expect(deploySummaryText(undefined)).toBeNull()
   expect(deploySummaryText({ running: -3, awaiting_approval: 'x' })).toBeNull()
+})
+
+const A = 'a'.repeat(40), B = 'b'.repeat(40)
+const deployWith = (release: Record<string, unknown> | undefined, over: Record<string, unknown> = {}) => ({ deploy: parseDeploy({ target: 'prod',
+  status: 'succeeded', provider: 'bunnyshell', observed: false, started_at: null, finished_at: null, revision: A, reason: null, pipeline_url: null,
+  approval_url: null, ...over, ...(release ? { release } : {}) }) })
+const release = (over: Record<string, unknown>) => ({ intended_sha: A, observed_revision: null, observation: 'unavailable', observed_via: null,
+  checked_at: ago(180), health: null, health_status: null, target: 'prod', provider: 'bunnyshell', drilldown_url: null, ...over })
+
+test('release lines: exact, contained with proof, different, health-only, unknown, failed, older records and older servers', () => {
+  expect(releaseLines(deployWith(release({ observed_revision: A, observation: 'exact', observed_via: 'bunnyshell', health: 'healthy', health_status: 200,
+    drilldown_url: 'https://ci.example/p/1' })), NOW)).toEqual({
+    release: '⎇ prod via Bunnyshell · intended aaaaaaa · observed aaaaaaa matches intended · via Bunnyshell pipeline · checked 3m ago',
+    health: '♥ health: healthy (HTTP 200)', color: 'green', url: 'https://ci.example/p/1' })
+  expect(releaseLines(deployWith(release({ observed_revision: B, observation: 'contained', observed_via: 'containment' })), NOW)!.release)
+    .toContain('observed bbbbbbb later revision, contains the merge (recorded proof) · via containment check')
+  const different = releaseLines(deployWith(release({ observed_revision: B, observation: 'different', observed_via: 'github_actions', provider: 'github_actions' })), NOW)!
+  expect(different.release).toContain('⎇ prod via GitHub Actions · intended aaaaaaa · observed bbbbbbb different revision (containment not proven) · via GitHub Actions run')
+  expect(different.color).toBe('red')
+  // healthy without a revision identity is no verification
+  const healthOnly = releaseLines(deployWith(release({ provider: 'external', health: 'healthy', health_status: 200 })), NOW)!
+  expect(healthOnly.release).toBe('⎇ prod via external pipeline · intended aaaaaaa · observed unavailable · health observation only · checked 3m ago')
+  expect(healthOnly.health).toBe('♥ health: healthy (HTTP 200)')
+  expect(releaseLines(deployWith(release({ observation: 'unknown' })), NOW)!.release).toContain('observed unknown (provider outcome unconfirmed)')
+  expect(releaseLines(deployWith(release({ observation: 'failed', health: 'unhealthy', health_status: 502 })), NOW)).toMatchObject({
+    health: '♥ health: unhealthy (HTTP 502)', color: 'red' })
+  expect(releaseLines(deployWith(release({ observation: 'unrecorded', checked_at: null })), NOW)!.release).toContain('observed unavailable (older record) · never checked')
+  // an older server: the legacy revision, labelled unverified; nothing while deploying
+  expect(releaseLines(deployWith(undefined), NOW)!.release).toBe('⎇ prod · revision aaaaaaa (older server: not verified)')
+  expect(releaseLines(deployWith(undefined, { status: 'deploying' }), NOW)).toBeNull()
+  expect(releaseLines({}, NOW)).toBeNull()
+})
+
+test('parseRelease: an exact claim without an observed revision is not trusted; bad fields drop', () => {
+  expect(parseRelease(release({ observation: 'exact', observed_revision: null, observed_via: 'bunnyshell' }))).toMatchObject({ observation: 'unavailable', observed_via: null })
+  expect(parseRelease(release({ intended_sha: 'nope', health: 'great', health_status: 42, drilldown_url: 'javascript:x', provider: 'ftp' })))
+    .toMatchObject({ intended_sha: null, health: null, health_status: null, drilldown_url: null, provider: 'bunnyshell' })
+  for (const v of [undefined, null, {}, release({ observation: 'verified' }), release({ target: 'staging' })]) expect(parseRelease(v)).toBeUndefined()
+})
+
+test('an older release superseded by an external health-only observation (HTTP 200, expected SHA) reads unavailable, never verified or contained', () => {
+  const r = deployWith(release({ observed_revision: null, observation: 'unavailable', observed_via: null, health: 'healthy', health_status: 200 }),
+    { status: 'superseded', reason: 'superseded_by_external_observation' })
+  const lines = releaseLines(r, NOW)!
+  expect(lines.release).toBe('⎇ prod via Bunnyshell · intended aaaaaaa · observed unavailable · checked 3m ago')
+  expect(lines.color).toBe('yellow')
+  expect(`${lines.release} ${lines.health}`).not.toMatch(/contain|verified|matches|bbbbbbb/)
+  // even a server wrongly claiming containment without an observed revision is not trusted
+  expect(releaseLines(deployWith(release({ observation: 'contained', observed_via: 'containment', health: 'healthy', health_status: 200 }),
+    { status: 'superseded' }), NOW)!.release).toContain('observed unavailable')
+  const detail = 'replaced on prod by a later external deploy observed only by its health check; observed revision unavailable (association unavailable)'
+  expect(line('deployed', detail, 30)?.text).toContain('association unavailable')
+})
+
+test('receipt-consistent lifecycle text: external HTTP-only and unknown read unconfirmed next to their release lines; exact reads observed', () => {
+  const ext = 'external deploy of prod reported healthy; runtime revision unavailable (production unconfirmed)'
+  expect(line('deployed', ext, 30).text).toContain(ext)
+  const healthOnly = releaseLines(deployWith(release({ provider: 'external', health: 'healthy', health_status: 200 }), { observed: true, provider: 'external' }), NOW)!
+  expect(healthOnly.release).toContain('observed unavailable')
+  expect(healthOnly.color).not.toBe('green')
+  const unknown = 'deploy to prod: outcome unknown (the pipeline result could not be confirmed); runtime revision unavailable, production unconfirmed'
+  expect(line('needs_attention', unknown, 30).text).toContain('production unconfirmed')
+  expect(releaseLines(deployWith(release({ observation: 'unknown' }), { status: 'outcome_unknown' }), NOW)!.color).toBe('red')
+  expect(line('deployed', 'deployed to prod via Bunnyshell, revision aaaaaaa', 30).text).toContain('revision aaaaaaa')
+  expect(releaseLines(deployWith(release({ observed_revision: A, observation: 'exact', observed_via: 'bunnyshell' })), NOW)!.color).toBe('green')
 })

@@ -1175,3 +1175,68 @@ for (const [name, extra] of [['an older server without ci_overview', {}], ['a ma
     await ui.unmount()
   })
 }
+
+test('release: a merged run shows intended vs observed revision, its source, last check, health apart and the pipeline', async ($, on) => {
+  const at = (s: number) => new Date(Date.now() - s * 1000).toISOString()
+  const done = { status: 'succeeded', phase: 'done', workers: [], merge_status: 'merged' }
+  const deploy = (release: Record<string, unknown>) => ({ target: 'prod', status: 'succeeded', provider: 'bunnyshell', observed: false, started_at: null,
+    finished_at: null, revision: 'a'.repeat(40), reason: null, pipeline_url: null, approval_url: null, release: { intended_sha: 'a'.repeat(40),
+      observed_revision: null, observation: 'unavailable', observed_via: null, checked_at: at(65), health: null, health_status: null, target: 'prod',
+      provider: 'bunnyshell', drilldown_url: null, ...release } })
+  const runs = [
+    controlRun({ ...done, deploy: deploy({ observed_revision: 'a'.repeat(40), observation: 'exact', observed_via: 'bunnyshell', health: 'healthy',
+      health_status: 200, drilldown_url: 'https://bunnyshell.example/pipelines/9' }) }),
+    controlRun({ ...done, run_id: '22222222-ffff-4fff-8fff-ffffffffffff', deploy: deploy({ provider: 'external', health: 'healthy', health_status: 200 }) }),
+  ]
+  engine(on, { control: { ...CONTROL, runs }, status: EMPTY_STATUS })
+  await $.session.start({ cwd: '/', surface: 'terminal', isInteractive: true })
+  await command($, 'swarm2')
+  const ui = await $.ui.mount({ ...PANE, surface: 'terminal', props: { ...PANE.props, bodyColumns: 200 } })
+  await has(ui, /⎇ prod via Bunnyshell · intended aaaaaaa · observed aaaaaaa matches intended · via Bunnyshell pipeline · checked 1m0\ds ago$/)
+  await has(ui, /♥ health: healthy \(HTTP 200\) · https:\/\/bunnyshell\.example\/pipelines\/9$/)
+  await has(ui, /⎇ prod via external pipeline · intended aaaaaaa · observed unavailable · health observation only · checked 1m0\ds ago$/)
+  await ui.unmount()
+})
+
+test('the top actionable blocker leads the pane; a control feed without it shows none', async ($, on) => {
+  const top_blocker = {
+    id: 'a0000000-0000-4000-8000-000000000001', kind: 'run', project_id: 'p0000000-0000-4000-8000-000000000001', repo: 'acme/app',
+    reason: 'failed: out_of_scope', since: new Date(Date.now() - 2 * 3_600_000).toISOString(), age_seconds: 7200,
+    responsible_role: 'run requester', action: { label: 'View details', url: 'https://swarm.example/me/attention' },
+  }
+  const server: Server = { control: { ...CONTROL, durable_attention: { open_count: 1, items: [], top_blocker } }, status: { runs: [], deployments: [], messages: [] } }
+  engine(on, server)
+  await $.session.start({ cwd: '/', surface: 'terminal', isInteractive: true })
+  await command($, 'swarm2')
+  const ui = await $.ui.mount({ ...PANE, surface: 'terminal' })
+  for (const text of [/TOP BLOCKER/, /acme\/app · run · 2h — failed: out_of_scope/, /responsible: run requester · View details: https:\/\/swarm\.example\/me\/attention$/]) {
+    await has(ui, text)
+  }
+  await ui.unmount()
+})
+
+test('a queued-work blocker shows the server-authorized Resume confirmation form link verbatim', async ($, on) => {
+  const url = 'https://swarm.example/me/projects/p0000000-0000-4000-8000-000000000001/attention?resume=a0000000-0000-4000-8000-000000000002'
+  const top_blocker = {
+    id: 'a0000000-0000-4000-8000-000000000002', kind: 'run', project_id: 'p0000000-0000-4000-8000-000000000001', repo: 'acme/app',
+    reason: 'queue_expired', since: new Date(Date.now() - 60_000).toISOString(), age_seconds: 60,
+    responsible_role: 'run requester', action: { label: 'Resume', url },
+  }
+  engine(on, { control: { ...CONTROL, durable_attention: { open_count: 1, items: [], top_blocker } }, status: { runs: [], deployments: [], messages: [] } })
+  await $.session.start({ cwd: '/', surface: 'terminal', isInteractive: true })
+  await command($, 'swarm2')
+  const ui = await $.ui.mount({ ...PANE, surface: 'terminal' })
+  await has(ui, /responsible: run requester · Resume: https:\/\/swarm\.example\/me\/projects\/p0000000-0000-4000-8000-000000000001\/attention\?resume=a0000000-0000-4000-8000-000000000002$/)
+  expect(await ui.find({ type: 'Text', text: /Retry|Close:/ })).toBeUndefined()
+  await ui.unmount()
+})
+
+test('an older server without durable_attention shows no top blocker', async ($, on) => {
+  engine(on, { control: CONTROL, status: { runs: [], deployments: [], messages: [] } })
+  await $.session.start({ cwd: '/', surface: 'terminal', isInteractive: true })
+  await command($, 'swarm2')
+  const ui = await $.ui.mount({ ...PANE, surface: 'terminal' })
+  await has(ui, /MY ACCOUNTS/)
+  expect(await ui.find({ type: 'Text', text: /TOP BLOCKER/ })).toBeUndefined()
+  await ui.unmount()
+})

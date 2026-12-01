@@ -25,11 +25,12 @@ import { accountUsersLabel } from './account-users'
 import { cooldownProgress, durationLeft, nextFixedReset } from './window-status'
 import { baselineText, costFootnote, runCostText, todayCostText } from './cost'
 import { dependencyLine, parseQueue, queueRouting, queueStatus, queueTitle } from './queue'
+import { parseTopBlocker, topBlockerLines, type TopBlocker } from './top-blocker'
 import { autopilotRowLabel, autopilotStatusPart } from './autopilot'
 import { parseRouting, routingLine } from './routing'
 import { ciLine, ciQueueText, delivering, parseCi, parseTrain } from './ci'
 import { ciGithubJobText, ciGithubText, ciHeaderText, ciJobResourcesText, ciJobText, ciResourcesText, ciStatsText, parseCiOverview } from './ci-overview'
-import { deploySummaryText, inFlight, lifecycleLine, parseDeploy, parseLifecycle } from './lifecycle'
+import { deploySummaryText, inFlight, lifecycleLine, parseDeploy, parseLifecycle, releaseLines } from './lifecycle'
 import { isDefaultSetting, parseSettings, settingLine, settingsStatusParts } from './settings'
 import type {
   Account, Attention, ConflictRisk, ControlSpeed, ControlSpeedProject, ControlSpeedRun, ControlSpeedStage, ControlSpeedWait, Deployment, Feed,
@@ -41,7 +42,7 @@ import {
 } from './toasts'
 
 /** Keep equal to .claude-plugin/plugin.json `version` (a test checks it); shown in the pane's footer. */
-export const PLUGIN_VERSION = '0.6.202'
+export const PLUGIN_VERSION = '0.6.210'
 
 /** PROD for the production host; custom servers show their configured host. */
 export function environmentLabel(base: string): { name: string; host: string } {
@@ -73,6 +74,10 @@ const EMPTY: Feed = {
 // 'feed-1' was the runs/deployments/messages feed of the earlier pane and 'feed-2' the control feed before pool and projects:
 // a value stored under either is read as EMPTY.
 const feed = atom({ plugin: 'swarm2', key: 'feed' } as const, EMPTY, { shape: 'feed-3' })
+// The top actionable blocker from the control feed, kept beside the feed atom (the Feed contract and atom keys predate it): set
+// before each feed update, which redraws the pane. A grace-period feed keeps the last control feed's blocker; the status feed has none.
+let topBlocker: TopBlocker | null = null
+let lastTopBlocker: TopBlocker | null = null
 const frame = atom({ plugin: 'swarm2', key: 'frame' } as const, 0)
 // the session's /swarm2-local override (written by guard-hook.ts through $.state under the same key)
 const localEdits = atom({ plugin: 'swarm2', key: 'localEdits' } as const, false)
@@ -606,7 +611,9 @@ async function pollOnce($: EngineInterface, configured: string, base: string, lo
   const success = l.lastSuccessfulDataAt
   const checkedAt = success === null ? null : new Date(success).toISOString()
   let next: Feed
+  let nextTop: TopBlocker | null = null
   if (control && control.status === 200 && control.body) {
+    nextTop = parseTopBlocker((control.body as { durable_attention?: unknown }).durable_attention)
     const body = control.body as Partial<Feed>
     // the guard's list of Swarm2 repos: every project the viewer is a member of
     if (Array.isArray(body.projects)) {
@@ -636,6 +643,7 @@ async function pollOnce($: EngineInterface, configured: string, base: string, lo
       error: `reconnecting… (control feed ${control.status ? `HTTP ${control.status}` : 'unreachable'}; showing data from ${Math.round((Date.now() - lastControlAt) / 1000)} s ago)`,
       checkedAt,
     }
+    nextTop = lastTopBlocker
   } else if (statusBody) {
     const controlFailed = control && control.status !== 404 && control.status !== 403
     next = {
@@ -647,14 +655,16 @@ async function pollOnce($: EngineInterface, configured: string, base: string, lo
     // Both feeds failed for a moment (typically the api pods rolling during a deploy): keep the last full feed, marked.
     const failed = control && control.status !== 404 && control.status !== 403 ? control : status
     next = { ...lastControl, error: `reconnecting… (Swarm2 ${failed.status ? `HTTP ${failed.status}` : 'unreachable'}; showing data from ${Math.round((Date.now() - lastControlAt) / 1000)} s ago)`, checkedAt: lastControl.checkedAt }
+    nextTop = lastTopBlocker
   } else {
     const failed = control && control.status !== 404 && control.status !== 403 ? control : status
     await fail($, failed.status ? `Swarm2 answered HTTP ${failed.status}` : `Swarm2 unreachable${'error' in failed ? ` (${failed.error})` : ''}`)
     return isTransient(failed.status) ? 'transient' : 'final'
   }
   lastMessages = next.messages
-  if (next.source === 'control' && next.error === null) { lastControl = next; lastControlAt = Date.now() }
+  if (next.source === 'control' && next.error === null) { lastControl = next; lastControlAt = Date.now(); lastTopBlocker = nextTop }
   toastChanges($, next, statusBody !== null)
+  topBlocker = nextTop
   await update($, feed, () => next)
   $.ui.status(statusLine(next, environmentLabel(base).name, await isLocalOn($)))
   setSpinner($, anyActive(next))
@@ -783,6 +793,7 @@ export const register: Register = (on, options) => {
   on('ui.render', { component: 'Pane', requestId: PANE }, async ($, e) => {
     const { Box, Text, Button } = $.ui.resolve(e)
     const f = await read($, feed)
+    const blocker = topBlocker
     const open = await read($, settingsOpen)
     const opened = new Set(Array.isArray(open) ? open : [])
     const ciFolded = (await read($, ciCollapsed)) === true
@@ -878,6 +889,19 @@ export const register: Register = (on, options) => {
         <Box flexDirection="column">
           <Text color={l.color} wrap="truncate-end">{indent}{l.text}</Text>
           {l.next && !skipNext && <Text dimColor wrap="truncate-end">{indent}  ↳ {l.next}</Text>}
+        </Box>
+      )
+    }
+
+    /** A merged run's release observation: intended vs observed revision and its source, then the health result apart. */
+    const releaseBlock = (r: Run) => {
+      const l = releaseLines(r)
+      if (!l) return null
+      return (
+        <Box flexDirection="column">
+          <Text color={l.color} wrap="truncate-end">{'  '}{l.release}</Text>
+          {l.health && <Text dimColor wrap="truncate-end">{'    '}{l.health}{l.url ? ` · ${l.url}` : ''}</Text>}
+          {!l.health && l.url && <Text dimColor wrap="truncate-end">{'    '}{l.url}</Text>}
         </Box>
       )
     }
@@ -1026,6 +1050,10 @@ export const register: Register = (on, options) => {
         </Text>
         {local && <Text color="red" weight="bold" wrap="wrap">⚠ local edits ON — writes to Swarm2 repos are allowed in this session (/swarm2-local off)</Text>}
         {f.error && <Text color="yellow" wrap="wrap">{f.error}</Text>}
+        {blocker && heading('TOP BLOCKER')}
+        {blocker && topBlockerLines(blocker, Date.now()).map((line, i) => (
+          <Text color={i === 0 ? 'red' : undefined} dimColor={i === 1} wrap="wrap">{i === 0 ? '! ' : '  '}{line}</Text>
+        ))}
 
         {heading('MY ACCOUNTS')}
         {own.length === 0 && (
@@ -1078,6 +1106,7 @@ export const register: Register = (on, options) => {
               </Text>
               {ci && <Text color={ci.color} wrap="truncate-end">{'  '}⛭ {ci.text}</Text>}
               {lifecycleBlock(r, '  ')}
+              {releaseBlock(r)}
             </Box>
           )
         })}
