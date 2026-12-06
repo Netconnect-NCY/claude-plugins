@@ -1,3 +1,7 @@
+// Same shape as deadline.ts's Deadline, kept local so root typecheck never reaches that module's host-only imports.
+type Deadline<T> = { promise: Promise<T>; cancel: () => void }
+import { CHECKPOINT_REMINDER, needsCheckpointReminder } from './checkpoint-reminder'
+
 /** Advisory only: transcript text is untrusted and never authorizes a write. */
 export const CAPTURE_REMINDER = 'Swarm2 capture reminder: list your follow-ups, deferred fixes, ideas and later/after-X commitments, and confirm a durable Swarm2 ID for each. Immediately use swarm_task_submit for authorized actionable work; for ideas or work awaiting authorization, load swarm_plan_get and propose changes.items with swarm_plan_propose. No local-only queue. Report unavailable APIs or refusals honestly; preserve approval boundaries.'
 
@@ -89,10 +93,55 @@ export function needsCaptureReminder(transcript: unknown, lastAssistantMessage?:
   return false
 }
 
-/** Stop supports additionalContext independently of its block/continuation decisions.
- * Never wait for transcript access beyond the downstream Stop: if it is still pending,
- * inspect the event's last message instead (possibly producing a conservative reminder).
+/** The Stop hook's whole budget for the transcript read: the built-in sec-default skips a user Stop hook that overruns. */
+export const STOP_READ_MS = 1500
+/** Only the tail of the transcript is inspected, from this many assistant messages back. */
+export const STOP_ASSISTANT_TAIL = 8
+
+/** The messages from the STOP_ASSISTANT_TAIL-th last assistant message on: bounded work on long sessions. */
+export function transcriptTail(transcript: unknown): unknown[] {
+  const messages = Array.isArray(transcript) ? transcript : []
+  let seen = 0
+  for (let i = messages.length - 1; i >= 0; i--) {
+    if (record(messages[i])?.role === 'assistant' && ++seen === STOP_ASSISTANT_TAIL) return messages.slice(i)
+  }
+  return messages
+}
+
+/** One bounded transcript read shared by the capture and checkpoint reminders. Advisory only: next()'s result is
+ * returned unchanged apart from added additionalContext; a slow, hanging or failing read decides from the event's
+ * last assistant message alone, and any error returns the plain downstream result.
  */
+export async function stopReminders<T extends { additionalContext?: string[] }>(
+  messages: () => Promise<unknown>, wait: (ms: number) => Deadline<undefined>, notify: (text: string) => void,
+  next: () => Promise<T>, lastAssistantMessage?: string,
+): Promise<T> {
+  let transcript: unknown
+  let read: Promise<unknown> = Promise.resolve(undefined)
+  let timer: Deadline<undefined> | undefined
+  try {
+    read = messages().then(value => { transcript = value; return value }, () => undefined)
+    read.catch(() => {})
+  } catch { /* Missing transcript API: use the Stop event text. */ }
+  try { timer = wait(STOP_READ_MS) } catch { /* No host timer: never wait, use what has already arrived. */ }
+  const result = await next()
+  try {
+    if (timer) {
+      await Promise.race([read, timer.promise])
+      timer.cancel()
+    }
+    const tail = transcriptTail(transcript)
+    const added: string[] = []
+    if (needsCaptureReminder(tail, lastAssistantMessage)) added.push(CAPTURE_REMINDER)
+    if (needsCheckpointReminder(tail)) added.push(CHECKPOINT_REMINDER)
+    if (!added.length) return result
+    for (const text of added) try { notify(text) } catch { /* UI failure must not discard model context. */ }
+    return { ...result, additionalContext: [...(result.additionalContext ?? []), ...added] }
+  } catch {
+    return result
+  }
+}
+/** Single-reminder Stop wrapper kept for existing callers; the plugin uses stopReminders. */
 export async function captureStop<T extends { additionalContext?: string[]; block?: string; preventContinuation?: true; stopReason?: string }>(
   messages: () => Promise<unknown>, notify: (text: string) => void, next: () => Promise<T>, lastAssistantMessage?: string,
 ): Promise<T> {

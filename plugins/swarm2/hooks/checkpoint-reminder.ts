@@ -21,7 +21,6 @@ export function needsCheckpointReminder(transcript: unknown): boolean {
   }
   return dirty
 }
-
 /** Adds the one-line reminder to a Stop result; a missing transcript API or UI failure never discards the downstream result. */
 export async function checkpointStop<T extends { additionalContext?: string[] }>(
   messages: () => Promise<unknown>, notify: (text: string) => void, next: () => Promise<T>,
