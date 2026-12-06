@@ -143,20 +143,24 @@ const command = ($: Engine, name: string, args = '') =>
 const has = async (ui: { find: (q: { type: string; text: RegExp }) => Promise<unknown> }, text: RegExp) =>
   expect((await ui.find({ type: 'Text', text })) ? 'found' : `missing ${text}`).toBe('found')
 
-test('the control feed fills every section, messages from the status feed', async ($, on) => {
-  engine(on, { control: CONTROL, status: { runs: [statusRun()], deployments: [deployment()], messages: [message(1, 'ship it')] } })
-  await $.session.start({ cwd: '/', surface: 'terminal', isInteractive: true })
-  await command($, 'swarm2')
-  for (const surface of ['terminal', 'desktop', 'vscode', 'mobile'] as const) {
+// One genuine host test per surface: a fresh session and pane each, so a slow surface cannot push the others past the default timeout.
+for (const surface of ['terminal', 'desktop', 'vscode', 'mobile'] as const) {
+  test(`the control feed fills every section, messages from the status feed (${surface})`, async ($, on) => {
+    engine(on, { control: CONTROL, status: { runs: [statusRun()], deployments: [deployment()], messages: [message(1, 'ship it')] } })
+    await $.session.start({ cwd: '/', surface: 'terminal', isInteractive: true })
+    await command($, 'swarm2')
     const ui = await $.ui.mount({ ...PANE, surface })
-    for (const text of [/ACCOUNTS/, /34%/, /⚙×2/, /NEEDS YOU/, /waits for approval/, /MY REPOS/, /claude-opus-5-5 ▸ Bash: bun test/,
-      /OTHERS/, /Dana/, /DELIVERY/, /MESSAGES/, /ship it/, /dana@example\.com/, /CAPACITY/, /org 3\/3 running/]) {
-      await has(ui, text)
+    try {
+      for (const text of [/ACCOUNTS/, /34%/, /⚙×2/, /NEEDS YOU/, /waits for approval/, /MY REPOS/, /claude-opus-5-5 ▸ Bash: bun test/,
+        /OTHERS/, /Dana/, /DELIVERY/, /MESSAGES/, /ship it/, /dana@example\.com/, /CAPACITY/, /org 3\/3 running/]) {
+        expect((await ui.find({ type: 'Text', text })) ? 'found' : `${surface}: missing ${text}`).toBe('found')
+      }
+      expect((await ui.find({ type: 'Text', text: /basic feed/ })) ? `${surface}: basic feed shown` : 'absent').toBe('absent')
+    } finally {
+      await ui.unmount()
     }
-    expect(await ui.find({ type: 'Text', text: /basic feed/ })).toBeUndefined()
-    await ui.unmount()
-  }
-})
+  })
+}
 
 // The host lifecycle end to end: the poll and the spinner run on $.clock (the kit's clock here), and session.end leaves none.
 test('session.start registers /swarm2, the command opens and draws the pane, the feed polls on the clock, session.end cancels it', async ($, on) => {
