@@ -150,7 +150,7 @@ or from **Plugins**, sign in with your own account, then run the authenticated
 read. Update with the same marketplace upgrade, verify the installed version and
 open a fresh chat; see the 0.6.280 known issue above. Where an admin enabled
 workspace GitHub import of `https://github.com/Netconnect-NCY/claude-plugins`
-(`main`), catalog updates reach the workspace through that import. That catalog sync is
+(`main`), it syncs daily and admins can use **Sync now**. That catalog sync is
 separate from tool refresh (a fresh chat after updating) and from sign-in (each
 user signs in with their own account). **Desktop only** entries need the desktop
 app. Standalone personal uploads do not follow the catalog; update them per release.
