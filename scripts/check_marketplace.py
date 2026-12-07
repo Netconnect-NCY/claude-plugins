@@ -14,6 +14,10 @@ CATALOGS = {
     "codex": ("netconnect-claude-plugins", ".agents/plugins/marketplace.json"),
 }
 MANIFESTS = ("plugin.json", ".codex-plugin/plugin.json", ".claude-plugin/plugin.json")
+# Generated packages keep a fixed source path; publishers may not redirect them.
+PINNED_PATHS = {"swarm2": "plugins/swarm2"}
+LIVE_STATES = {"not_ready", "ready"}
+EVIDENCE_RESULTS = {"passed", "failed"}
 PACKAGE_STATES = {"compatible", "repairs_pending", "blocked", "not_packaged"}
 SENSITIVE_NAMES = {"credentials.json", "tokens.json", "token.json", "session.json", "cookies.json", "journal.md"}
 SENSITIVE_DIRECTORIES = {".git", "node_modules", "tenant-data", "private", "ops-notes", "private-operations"}
@@ -21,6 +25,36 @@ SENSITIVE_KEYS = {"clientsecret", "client_secret", "access_token", "refresh_toke
 PRIVATE_KEY = re.compile(r"-----BEGIN (?:RSA |EC |OPENSSH |DSA )?PRIVATE KEY-----")
 APP_ID = re.compile(r"(?:asdk_app_|connector_|templated_apps_)[A-Za-z0-9][A-Za-z0-9_-]*")
 PLACEHOLDER = re.compile(r"(?:\$\{[^}]+\}|<[^>]+>|REPLACE_ME|YOUR_[A-Z_]+|example(?:[-_].*)?)", re.IGNORECASE)
+
+
+def normalized_id(value):
+    return re.sub(r"[^a-z0-9]", "", value.lower()) if isinstance(value, str) else None
+
+
+def check_evidence(name, record, version, errors):
+    """Live support needs passing evidence for the current release and no failure for it."""
+    evidence = record.get("verification_evidence", [])
+    if not isinstance(evidence, list):
+        errors.append(f"{name}: verification_evidence must be an array")
+        return
+    for item in evidence:
+        if (not isinstance(item, dict) or item.get("result") not in EVIDENCE_RESULTS
+                or not isinstance(item.get("release"), str) or not isinstance(item.get("client"), str)
+                or not isinstance(item.get("observed"), str) or not item["observed"].strip()):
+            errors.append(f"{name}: verification evidence needs client, release, result and observed")
+    for client, state in record.get("clients", {}).items():
+        live = state.get("live_support", "not_ready") if isinstance(state, dict) else None
+        if live not in LIVE_STATES:
+            errors.append(f"{name}/{client}: live_support must be one of {sorted(LIVE_STATES)}")
+            continue
+        if live != "ready":
+            continue
+        matching = [item for item in evidence if isinstance(item, dict) and item.get("client") == client
+                    and item.get("release") == version]
+        if not any(item.get("result") == "passed" for item in matching):
+            errors.append(f"{name}/{client}: live support claimed without recorded verification evidence for {version}")
+        if any(item.get("result") == "failed" for item in matching):
+            errors.append(f"{name}/{client}: live support claimed for a release with recorded failure evidence")
 
 
 def read_json(path):
@@ -198,7 +232,7 @@ def validate(root):
             errors.append("inventory: every product needs a name")
             continue
         name = record["name"]
-        if name in by_name:
+        if name in by_name or normalized_id(name) in {normalized_id(n) for n in by_name}:
             errors.append(f"inventory: duplicate product {name}")
         by_name[name] = record
     missing = REQUIRED_PRODUCTS - by_name.keys()
@@ -225,6 +259,9 @@ def validate(root):
                 errors.append(f"{name}: external private source must declare GitHub repository access")
             if distribution.get("privacy") != "private_source_do_not_copy_into_public_catalog":
                 errors.append(f"{name}: external private source must retain its publication boundary")
+        pinned = PINNED_PATHS.get(name)
+        if pinned and (kind != "local" or normalized_path(distribution.get("path")) != pinned):
+            errors.append(f"{name}: source must stay {pinned}")
         if kind == "local":
             rel = distribution.get("path")
             package = contained_path(root, rel)
@@ -285,6 +322,7 @@ def validate(root):
             errors.append(f"{relative}: plugins must be an array")
             continue
         seen = set()
+        identities = {}
         for entry in entries:
             if not isinstance(entry, dict) or not isinstance(entry.get("name"), str):
                 errors.append(f"{relative}: every entry needs a name")
@@ -293,6 +331,16 @@ def validate(root):
             if name in seen:
                 errors.append(f"{relative}: duplicate plugin {name}")
             seen.add(name)
+            source = actual_source(entry.get("source"))
+            for key in (("id", normalized_id(name)), ("source", source)):
+                if key[1] is None:
+                    continue
+                if key in identities and identities[key] != name:
+                    errors.append(f"{relative}: duplicate listing of one product ({identities[key]} and {name})")
+                identities.setdefault(key, name)
+            pinned = PINNED_PATHS.get(name)
+            if pinned and (source is None or source[-1] != pinned):
+                errors.append(f"{relative}: {name} source must stay {pinned}")
             record = by_name.get(name)
             if record is None:
                 errors.append(f"{relative}: {name} is missing from the inventory")
@@ -330,8 +378,10 @@ def validate(root):
                                 versions.add(version)
                 if len(versions) != 1 or not all(isinstance(v, str) and re.fullmatch(r"\d+\.\d+\.\d+", v) for v in versions):
                     errors.append(f"{name}: local manifest versions must agree")
-                elif client == "codex" and entry.get("version") not in versions:
+                elif (client == "codex" or "version" in entry) and entry.get("version") not in versions:
                     errors.append(f"{relative}: {name} version differs from its local package")
+                else:
+                    check_evidence(name, record, next(iter(versions)), errors)
         expected = {name for name, record in by_name.items() if record.get("clients", {}).get(client, {}).get("listed")}
         for name in sorted(expected - seen):
             errors.append(f"{relative}: missing required plugin {name} (possible catalog overwrite)")
