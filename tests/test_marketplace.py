@@ -190,6 +190,106 @@ class MarketplaceTests(unittest.TestCase):
         self.assertTrue((package / ".mcp.json").is_file())
         self.assertEqual(CHECK.validate(self.root), [])
 
+    def swarm2_codex_state(self, document):
+        return next(p for p in document["plugins"] if p["name"] == "swarm2")["clients"]["codex"]
+
+    def set_swarm2_version(self, version, manifests=("plugin.json", ".claude-plugin/plugin.json")):
+        for name in manifests:
+            self.change_json("plugins/swarm2/" + name, lambda d: d.update(version=version))
+        self.change_json(".agents/plugins/marketplace.json",
+                         lambda d: next(p for p in d["plugins"] if p["name"] == "swarm2").update(version=version))
+
+    def use_native_swarm2_manifest(self, keep_portable=False):
+        package = self.root / "plugins/swarm2"
+        native = package / ".codex-plugin/plugin.json"
+        native.parent.mkdir()
+        native.write_text((package / "plugin.json").read_text())
+        if not keep_portable:
+            (package / "plugin.json").unlink()
+
+    def test_swarm2_codex_readiness_resolves_to_portable_manifest_not_claude_manifest(self):
+        inventory = json.loads((self.root / "catalog/plugin-readiness.json").read_text())
+        manifests = self.swarm2_codex_state(inventory)["manifest"]
+        self.assertNotIn(".claude-plugin/plugin.json", manifests)
+        present = [m for m in manifests if (self.root / "plugins/swarm2" / m).is_file()]
+        self.assertEqual(present, ["plugin.json"])
+
+    def test_future_native_swarm2_manifest_needs_no_inventory_edit(self):
+        self.use_native_swarm2_manifest()
+        self.assertEqual(CHECK.validate(self.root), [])
+
+    def test_portable_and_native_swarm2_manifests_can_coexist(self):
+        self.use_native_swarm2_manifest(keep_portable=True)
+        self.assertEqual(CHECK.validate(self.root), [])
+
+    def test_future_native_swarm2_layout_can_advance_version(self):
+        self.use_native_swarm2_manifest()
+        self.set_swarm2_version("0.6.999", (".codex-plugin/plugin.json", ".claude-plugin/plugin.json"))
+        self.assertEqual(CHECK.validate(self.root), [])
+
+    def test_swarm2_codex_cannot_fall_back_to_claude_manifest(self):
+        (self.root / "plugins/swarm2/plugin.json").unlink()
+        self.assert_invalid("swarm2/codex: none of the accepted manifests exists")
+
+    def test_native_swarm2_manifest_name_must_match(self):
+        self.use_native_swarm2_manifest()
+        self.change_json("plugins/swarm2/.codex-plugin/plugin.json", lambda d: d.update(name="other"))
+        self.assert_invalid("swarm2/codex: manifest name disagrees with inventory")
+
+    def test_duplicate_swarm2_in_claude_catalog_is_rejected(self):
+        self.change_json(".claude-plugin/marketplace.json",
+                         lambda d: d["plugins"].append(next(p for p in d["plugins"] if p["name"] == "swarm2")))
+        self.assert_invalid("duplicate plugin swarm2")
+
+    def test_swarm2_cannot_disappear_from_either_catalog(self):
+        for catalog in (".claude-plugin/marketplace.json", ".agents/plugins/marketplace.json"):
+            with self.subTest(catalog=catalog):
+                original = (self.root / catalog).read_text()
+                self.change_json(catalog, lambda d: d.update(plugins=[p for p in d["plugins"] if p["name"] != "swarm2"]))
+                self.assert_invalid(f"{catalog}: missing required plugin swarm2")
+                (self.root / catalog).write_text(original)
+
+    def test_swarm2_source_must_resolve_to_its_package(self):
+        changes = (
+            (".claude-plugin/marketplace.json", lambda e: e.update(source="./plugins/other")),
+            (".agents/plugins/marketplace.json", lambda e: e["source"].update(path="plugins/other")),
+            (".agents/plugins/marketplace.json", lambda e: e["source"].update(url="https://github.com/Netconnect-NCY/swarm2-plugin.git")),
+        )
+        for catalog, change in changes:
+            with self.subTest(catalog=catalog):
+                original = (self.root / catalog).read_text()
+                self.change_json(catalog, lambda d: change(next(p for p in d["plugins"] if p["name"] == "swarm2")))
+                self.assert_invalid("swarm2 source does not resolve to its declared distribution")
+                (self.root / catalog).write_text(original)
+
+    def test_swarm2_codex_version_must_follow_the_package(self):
+        self.change_json(".agents/plugins/marketplace.json",
+                         lambda d: next(p for p in d["plugins"] if p["name"] == "swarm2").update(version="0.6.279"))
+        self.assert_invalid("swarm2 version differs from its local package")
+
+    def test_swarm2_publisher_update_must_preserve_other_entries(self):
+        self.set_swarm2_version("0.6.999")
+        self.change_json(".agents/plugins/marketplace.json",
+                         lambda d: d.update(plugins=[p for p in d["plugins"] if p["name"] != "sunday"]))
+        errors = self.assert_invalid("missing required plugin sunday")
+        self.assertFalse(any("swarm2" in error for error in errors), errors)
+
+    def test_swarm2_codex_cannot_be_ready_on_old_release_evidence(self):
+        self.change_json("catalog/plugin-readiness.json",
+                         lambda d: self.swarm2_codex_state(d).update(package_status="compatible"))
+        self.set_swarm2_version("0.6.999")
+        self.assert_invalid("swarm2/codex: compatible status needs evidence for the current package release")
+
+    def test_swarm2_codex_ready_with_current_release_evidence_passes_evidence_rule(self):
+        self.change_json("catalog/plugin-readiness.json",
+                         lambda d: self.swarm2_codex_state(d).update(package_status="compatible"))
+        self.assertEqual(CHECK.validate(self.root), [])
+
+    def test_evidence_release_must_be_a_version(self):
+        self.change_json("catalog/plugin-readiness.json",
+                         lambda d: self.swarm2_codex_state(d).update(evidence_release="latest"))
+        self.assert_invalid("swarm2/codex: evidence_release must be a release version")
+
 
 if __name__ == "__main__":
     unittest.main()

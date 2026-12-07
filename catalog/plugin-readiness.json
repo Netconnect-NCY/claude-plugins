@@ -41,8 +41,12 @@
         "codex": {
           "listed": true,
           "package_status": "repairs_pending",
-          "manifest": ".claude-plugin/plugin.json",
-          "reason": "CLI package installed, but the server was absent from the clean-profile MCP list. The direct configuration reached the OAuth authorization URL."
+          "manifest": [
+            ".codex-plugin/plugin.json",
+            "plugin.json"
+          ],
+          "evidence_release": "0.6.280",
+          "reason": "Release 0.6.280: both tested Codex versions rejected the package's mcp.json extensions; the skill loaded with zero MCP servers. Newer releases are untested until verified."
         }
       },
       "cloud": {
@@ -57,7 +61,8 @@
           "source_access": "public"
         },
         "codex_0.172.0_mcp_list": "server_absent_after_package_install",
-        "codex_0.172.0_direct_oauth_start": "authorization_url_returned"
+        "codex_0.172.0_direct_oauth_start": "authorization_url_returned",
+        "release_0.6.280_codex_mcp_registration": "mcp_json_extensions_rejected_skill_loaded_zero_servers"
       },
       "tenant_context": "Read the authenticated user's capabilities, project context and organization/project instructions from MCP. Keep deployment-specific policy out of reusable instructions."
     },

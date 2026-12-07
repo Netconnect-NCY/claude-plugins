@@ -253,14 +253,29 @@ def validate(root):
                 errors.append(f"{name}/{client}: cannot list a package that does not exist")
             if state["package_status"] != "compatible" and not state.get("reason"):
                 errors.append(f"{name}/{client}: non-ready state needs a reason")
+            versions = set()
             if state["listed"] and name in packages:
-                manifest = state.get("manifest")
-                if manifest not in MANIFESTS:
+                # A list declares accepted alternatives, so a layout change needs no inventory edit.
+                manifests = state.get("manifest")
+                manifests = [manifests] if isinstance(manifests, str) else manifests
+                if not isinstance(manifests, list) or not manifests or any(m not in MANIFESTS for m in manifests):
                     errors.append(f"{name}/{client}: no supported manifest declared")
                 else:
-                    content = load((packages[name].relative_to(root) / manifest).as_posix())
-                    if isinstance(content, dict) and content.get("name") != name:
-                        errors.append(f"{name}/{client}: manifest name disagrees with inventory")
+                    present = [m for m in manifests if (packages[name] / m).is_file()] if len(manifests) > 1 else manifests
+                    if not present:
+                        errors.append(f"{name}/{client}: none of the accepted manifests exists in the package")
+                    for manifest in present:
+                        content = load((packages[name].relative_to(root) / manifest).as_posix())
+                        if isinstance(content, dict):
+                            versions.add(content.get("version"))
+                            if content.get("name") != name:
+                                errors.append(f"{name}/{client}: manifest name disagrees with inventory")
+            evidence = state.get("evidence_release")
+            if evidence is not None:
+                if not isinstance(evidence, str) or not re.fullmatch(r"\d+\.\d+\.\d+", evidence):
+                    errors.append(f"{name}/{client}: evidence_release must be a release version")
+                elif state["package_status"] == "compatible" and versions != {evidence}:
+                    errors.append(f"{name}/{client}: compatible status needs evidence for the current package release")
         if not isinstance(record.get("live_checks"), dict) or not isinstance(record.get("cloud"), dict):
             errors.append(f"{name}: keep live checks and cloud availability explicit")
 
