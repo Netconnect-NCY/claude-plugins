@@ -191,5 +191,67 @@ class MarketplaceTests(unittest.TestCase):
         self.assertEqual(CHECK.validate(self.root), [])
 
 
+    def swarm2(self, document):
+        return next(record for record in document["plugins"] if record["name"] == "swarm2")
+
+    def test_same_product_listed_under_a_second_name_is_rejected(self):
+        def alias(document):
+            document["plugins"].append({**document["plugins"][0], "name": "Swarm-2"})
+        self.change_json(".claude-plugin/marketplace.json", alias)
+        self.assert_invalid("duplicate listing of one product")
+
+    def test_inventory_duplicate_by_normalized_id_is_rejected(self):
+        self.change_json("catalog/plugin-readiness.json",
+                         lambda d: d["plugins"].append({**self.swarm2(d), "name": "Swarm_2"}))
+        self.assert_invalid("duplicate product Swarm_2")
+
+    def test_claude_catalog_version_must_follow_generated_package(self):
+        def stale(document):
+            next(e for e in document["plugins"] if e["name"] == "swarm2")["version"] = "0.0.1"
+        self.change_json(".claude-plugin/marketplace.json", stale)
+        self.assert_invalid("swarm2 version differs from its local package")
+
+    def test_swarm2_source_cannot_be_redirected(self):
+        def redirect(document):
+            next(e for e in document["plugins"] if e["name"] == "swarm2")["source"]["path"] = "plugins/sunday"
+        self.change_json(".agents/plugins/marketplace.json", redirect)
+        self.assert_invalid("swarm2 source must stay plugins/swarm2")
+
+    def test_coordinated_codex_manifest_fallbacks_are_accepted(self):
+        for manifest in ("plugin.json", ".codex-plugin/plugin.json"):
+            with self.subTest(manifest=manifest):
+                package = self.root / "plugins/swarm2"
+                target = package / manifest
+                if not target.exists():
+                    target.parent.mkdir(exist_ok=True)
+                    target.write_text((package / ".claude-plugin/plugin.json").read_text())
+                self.change_json("catalog/plugin-readiness.json",
+                                 lambda d: self.swarm2(d)["clients"]["codex"].update(manifest=manifest))
+                self.assertEqual(CHECK.validate(self.root), [])
+
+    def test_live_support_without_evidence_is_rejected(self):
+        def claim(document):
+            record = self.swarm2(document)
+            record["clients"]["claude_code"]["live_support"] = "ready"
+        self.change_json("catalog/plugin-readiness.json", claim)
+        self.assert_invalid("live support claimed without recorded verification evidence")
+
+    def test_historical_codex_failure_blocks_live_claim(self):
+        def claim(document):
+            record = self.swarm2(document)
+            record["clients"]["codex"]["live_support"] = "ready"
+            record["verification_evidence"].append({"client": "codex", "release": "0.6.280",
+                                                    "result": "passed", "observed": "contradicting pass"})
+        self.change_json("catalog/plugin-readiness.json", claim)
+        self.assert_invalid("release with recorded failure evidence")
+
+    def test_historical_codex_failure_is_recorded(self):
+        document = json.loads((ROOT / "catalog/plugin-readiness.json").read_text())
+        record = self.swarm2(document)
+        self.assertNotEqual(record["clients"]["codex"].get("live_support"), "ready")
+        failures = [e for e in record["verification_evidence"] if e["release"] == "0.6.280" and e["result"] == "failed"]
+        self.assertTrue(any("extensions" in e["observed"] for e in failures))
+
+
 if __name__ == "__main__":
     unittest.main()

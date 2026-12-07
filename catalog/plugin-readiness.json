@@ -42,7 +42,8 @@
           "listed": true,
           "package_status": "repairs_pending",
           "manifest": ".claude-plugin/plugin.json",
-          "reason": "CLI package installed, but the server was absent from the clean-profile MCP list. The direct configuration reached the OAuth authorization URL."
+          "reason": "CLI package installed, but the server was absent from the clean-profile MCP list. The direct configuration reached the OAuth authorization URL. Release 0.6.280 is a recorded historical failure; live support stays not_ready until a new release is verified.",
+          "live_support": "not_ready"
         }
       },
       "cloud": {
@@ -59,7 +60,25 @@
         "codex_0.172.0_mcp_list": "server_absent_after_package_install",
         "codex_0.172.0_direct_oauth_start": "authorization_url_returned"
       },
-      "tenant_context": "Read the authenticated user's capabilities, project context and organization/project instructions from MCP. Keep deployment-specific policy out of reusable instructions."
+      "tenant_context": "Read the authenticated user's capabilities, project context and organization/project instructions from MCP. Keep deployment-specific policy out of reusable instructions.",
+      "verification_evidence": [
+        {
+          "client": "codex",
+          "release": "0.6.280",
+          "result": "failed",
+          "status": "historical",
+          "surface": "Codex CLI 0.172.0",
+          "observed": "plugin/read shows the skill but zero MCP servers because the mcp.json key 'extensions' is rejected."
+        },
+        {
+          "client": "codex",
+          "release": "0.6.280",
+          "result": "failed",
+          "status": "historical",
+          "surface": "Codex desktop 0.174.0-alpha.17",
+          "observed": "plugin/read shows the skill but zero MCP servers because the mcp.json key 'extensions' is rejected."
+        }
+      ]
     },
     {
       "name": "sunday",
