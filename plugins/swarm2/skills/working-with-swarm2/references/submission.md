@@ -10,7 +10,7 @@ Do not submit unauthorized work, denylisted repositories, or direct runs/drafts 
 
 ## Inputs
 
-Current authorization for the repository and task, project membership/role, `swarm_github_check` visibility, branch scope, goal, claimed paths, fresh-checkout acceptance command and idempotency key. Check `swarm_project_who({repo})` for overlapping work. Before pinning provider/model, read the routing table using [credentials and client access](credentials-client-access.md).
+Current authorization for the repository and task, project membership/role (`developer` or above submits), `swarm_github_check` visibility, branch scope, goal, claimed paths, fresh-checkout acceptance command and idempotency key. Check `swarm_project_who({repo})` for overlapping work. Before pinning provider/model, read the routing table using [credentials and client access](credentials-client-access.md).
 
 ## Operations
 
@@ -25,6 +25,7 @@ swarm_task_submit({
   base_ref: "main",            // optional
   provider: "auto",            // optional: claude, codex, glm, deepseek, kimi, anthropic_compatible, xai, gemini, qwen, auto
   auto_merge: false,           // optional opt-out only
+  on_conflict: "wait",         // optional: wait, parallel or auto
   idempotency_key: "sandbox-parser-fix-1"
 })
 ```
@@ -33,8 +34,24 @@ swarm_task_submit({
 - Submit only work the user or approved plan authorizes; state that authorization in the goal.
 - Do not write a difficulty into the goal (`[difficulty: N]`, `Owner difficulty: N`): Swarm2 rates the change itself. By default (project setting `difficulty_hints: ignore`) such a hint is ignored and named in `routing.reasons`; it counts only where a project owner set `difficulty_hints: honor` (`swarm_settings_get` scope `project`).
 - `acceptance_command` (≤ 2000 chars) is what the isolated verifier runs in a fresh checkout; it decides success. Make it specific, deterministic and non-trivial (not `true`). Choose a focused check that exercises the requested behavior and fails when it is wrong; it must run in the fresh verifier checkout without relying on local state or rewriting tracked files (see [monitoring and recovery](monitoring-recovery.md#recovery) for test-policy exceptions).
-- `paths` (≤ 50 globs) claims the files the run may change. Files changed outside them fail the run (`out_of_scope`); Path overlap now QUEUES the run instead of refusing it: the submit is accepted with status `queued`, `status_reason: waiting_for_paths` and `waiting_for_paths: {blocking_run_id, path, blocking_pattern}` (reason: waiting for paths held by run X). Do NOT resubmit, cancel-and-retry or wait to submit: it starts automatically, first come first served per repository, once the paths are free, from the CURRENT base branch head (never stacked on the blocking run's branch). A waiting run holds no pod, account lease or org run slot; `swarm_run_get` shows the wait, `swarm_run_cancel` cancels it, and it fails with `path_wait_expired` after the server's maximum wait. `path_conflict` remains only for a full waiting queue (per repository) and with `wait_for_paths:false`, which restores the immediate refusal. A running Task Engine plan also reserves the paths of its blocks not yet started (own plus inherited paths) until the task ends: an overlapping submit waits on it (the blocker is the plan's latest run). `swarm_ci_optimize` queues the same way. Resumes (`swarm_run_resume`) and Task Engine block runs are never refused for an overlap: they wait with priority (only for runs HOLDING the paths, never behind waiting submits or plan reservations) and a resumed run then starts from its recorded seed, not from the base head. Older plugin versions that only know `queued` keep working and show a queued run.
+- Every task claims its scope: pass EITHER `paths` OR `whole_repository: true` (both or neither is `invalid_input`). `whole_repository` claims `**`, which overlaps every other claim; prefer narrow paths.
+- `paths` (≤ 50 globs) claims the files the run may change. Files changed outside them fail the run (`out_of_scope`). Unless the path conflict mode below lets it start at once, path overlap QUEUES the run instead of refusing it: the submit is accepted with status `queued`, `status_reason: waiting_for_paths` and `waiting_for_paths: {blocking_run_id, path, blocking_pattern}` (reason: waiting for paths held by run X). Do NOT resubmit, cancel-and-retry or wait to submit: it starts automatically, first come first served per repository, once the paths are free, from the CURRENT base branch head (never stacked on the blocking run's branch). A waiting run holds no pod, account lease or org run slot; `swarm_run_get` shows the wait, `swarm_run_cancel` cancels it, and it fails with `path_wait_expired` after the server's maximum wait. `path_conflict` remains only for a full waiting queue (per repository) and with `wait_for_paths:false`, which restores the immediate refusal. A running Task Engine plan also reserves the paths of its blocks not yet started (own plus inherited paths) until the task ends: an overlapping submit waits on it (the blocker is the plan's latest run). `swarm_ci_optimize` queues the same way. Resumes (`swarm_run_resume`) and Task Engine block runs are never refused for an overlap: they wait with priority (only for runs HOLDING the paths, never behind waiting submits or plan reservations) and a resumed run then starts from its recorded seed, not from the base head. Older plugin versions that only know `queued` keep working and show a queued run.
 - Once validation and repository-access checks pass, the call durably returns `{ run_id, status: "queued", branch }` without waiting for execution. Record the `run_id` in a `swarm_checkpoint` handoff.
+
+### Path conflict mode
+
+What an overlapping run does is decided by the project's mode, set by owners and maintainers with `swarm_project_conflict_mode_set({ repo, mode })` (audited):
+
+- `wait`: the run waits for the paths, as described above.
+- `parallel_rebase`: the run starts at once; its overlapping paths are recorded as shared, non-blocking claims. `whole_repository` claims and a running plan's reservations still wait.
+- `auto` (default): a rebase-risk score decides; only a LOW-risk overlap starts now, medium and high wait.
+
+A task may override the mode with `on_conflict`: `wait`, `parallel` (the per-task name for `parallel_rebase`) or `auto`. An override stricter than or equal to the project mode is open to anyone who may submit; a looser one (`parallel` over `auto` or `wait`, `auto` over `wait`) needs maintainer or owner and is otherwise refused with `forbidden`. `wait_for_paths: false` still refuses any overlap with `path_conflict`. The rebase check at publication is advisory only: it never blocks a verified run or creates a follow-up run. `swarm_run_get` reports the recorded `conflict_mode` and `conflict_risk`.
+
+### Idempotent recovery and coalescing
+
+- Repeat the same `idempotency_key` with the same body to recover the original run after a timeout or lost response; a different body under the same key is `idempotency_conflict`. Never submit again with a new key to "check" whether the first call landed: read `swarm_open_project` (`queue`), `swarm_project_who` or `swarm_run_get` first.
+- The response may carry `coalesce_candidates` (`run_id`, `score`, `reasons`): queued, not-yet-started runs of the same project, base, credential owner and overlapping paths. Merge them with `swarm_task_coalesce({ target_run_id, source_run_id, idempotency_key })` (submit rights on both runs; another requester's run needs maintainer or owner) or cancel the duplicate. With the project's `queue_coalescing` set to `auto`, a close match is merged at once: the response names the target (`coalesced_into`) and this submit's own run is cancelled with reason `coalesced_into:<target>`. Track the target run, not the cancelled one.
 
 ### Start after other work (`after`)
 
@@ -42,16 +59,20 @@ Work that must wait for other work ("do X after #512 is deployed", "after run R 
 
 ```
 swarm_task_submit({
-  repo, goal, acceptance_command, paths, idempotency_key,
+  repo: "Netconnect-NCY/swarm2-sandbox",
+  goal: "…what to change and why…",
+  acceptance_command: "bun test test/parser.test.ts",
+  paths: ["src/parser/**", "test/parser.test.ts"],
+  idempotency_key: "sandbox-parser-after-1",
   after: [
     { ref: "pr:512", state: "deployed", target: "prod", after_hours: 24 },   // #512 live on prod for 24 h
-    { ref: "run:<uuid>", state: "merged" }                                  // and that run's PR merged
+    { ref: "run:3f2b8c1e-5d4a-4e7b-9a60-1c2d3e4f5a6b", state: "merged" }                                  // and that run's PR merged
   ]
 })
 ```
 
-- `ref`: `run:<uuid>` (follows its resumes), `task:<uuid>` (a planner task's plan run / delivery), `plan_item:<id>` (runs linked to the item) or `pr:<number>` (a PR Swarm2 published or a recorded human merge). Same project only; at most 10 entries.
-- `state`: `succeeded`, `merged` or `deployed` (a succeeded deployment on `target` `prod` (default) or `dev` whose live commit contains the merge). A PR has no `succeeded`. `after_hours` (0–720) is a time-only soak after the state was reached.
+- Each entry's `ref` is `run:<uuid>` (follows its resumes), `task:<uuid>` (a planner task's plan run / delivery), `plan_item:<id>` (runs linked to the item) or `pr:<number>` (a PR Swarm2 published or a recorded human merge). Same project only; at most 10 entries.
+- Its `state` is `succeeded`, `merged` or `deployed` (a succeeded deployment on `target` `prod` (default) or `dev` whose live commit contains the merge). A PR has no `succeeded`. `after_hours` (0–720) is a time-only soak after the state was reached.
 - Unless everything is already met, the run is accepted with `status: queued`, `status_reason: waiting_for_dependency` and `waiting_for_dependency: [{ref, state, target, status, since, ready_at}]`. It claims NO paths and holds no worker or account while waiting. Do NOT resubmit; `swarm_run_get` shows the wait, `swarm_run_cancel` cancels it. Once released it claims its paths normally (it may then show `waiting_for_paths`) and starts from the base branch head, which must contain every merged dependency.
 - A dependency that fails, is cancelled, whose PR closes unmerged or whose deploy is rolled back becomes `unsatisfiable`: the run keeps waiting and an attention item opens. Tell the human; an owner or maintainer can release it with `swarm_run_dependency_override({ run_id, reason })`, or cancel it. After the server's maximum wait (default 14 days) it fails with `dependency_wait_expired`.
 - Refused with `invalid_input`: an unknown ref (or one of another project), a dependency that can already never be met, `target` without `deployed`, more than 10 entries, `after` with `wait_for_paths: false`.
@@ -83,4 +104,4 @@ A durable `{run_id, status: "queued", branch}` is submission evidence only. Save
 
 ## Recovery
 
-For `waiting_for_paths` or `waiting_for_dependency`, leave the accepted run queued; do not resubmit or cancel-and-retry. For an `unsatisfiable` dependency, report it; only an owner or maintainer decides an override. For `path_conflict`, inspect queue capacity or an explicit `wait_for_paths:false`. For a terminal `path_wait_expired`, reassess current scope and authorization before a new request. For a missing GitHub App permission, direct the human to an organisation owner; never change permissions yourself. For `plan_only_client_required`, use [client gate recovery](credentials-client-access.md#recovery). A failed initial planner is terminal `plan_failed`; a failed comment round retains the previous plan. Resolve the reported cause before requesting more work.
+For `waiting_for_paths` or `waiting_for_dependency`, leave the accepted run queued; do not resubmit or cancel-and-retry. For an `unsatisfiable` dependency, report it; only an owner or maintainer decides an override. For a lost response, replay the same `idempotency_key` and body. For `path_conflict`, inspect queue capacity or an explicit `wait_for_paths:false`. For `forbidden` on `on_conflict`, omit it or use a stricter value; never ask for a role change to escape a wait. For a terminal `path_wait_expired`, reassess current scope and authorization before a new request. For a missing GitHub App permission, direct the human to an organisation owner; never change permissions yourself. For `plan_only_client_required`, use [client gate recovery](credentials-client-access.md#recovery). A failed initial planner is terminal `plan_failed`; a failed comment round retains the previous plan. Resolve the reported cause before requesting more work.

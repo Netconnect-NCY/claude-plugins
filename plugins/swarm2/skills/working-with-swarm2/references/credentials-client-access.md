@@ -2,7 +2,7 @@
 
 ## Trigger
 
-Connect a client, recover the local-edit/client gate, manage authorized credential sharing/pool preferences, or inspect provider/model availability.
+Connect a client, help a project owner approve a pending production deployment, recover the local-edit/client gate, manage authorized credential sharing/pool preferences, or inspect provider/model availability.
 
 ## Exclusions
 
@@ -14,13 +14,28 @@ Intended service URL, current client capabilities/project metadata and role, pro
 
 ## Operations
 
-For setup use **Connect**; for consent and account changes use **Accounts and sharing** or **Organisation AI pool**; for provider eligibility use **Supported credentials**, **Quota weighting**, **Routing defaults** and **Routing inspection**. Guard refusals and `plan_only_client_required` are under **Recovery**.
+For setup use **Connect** (owner deployment approvals: **Owner approvals through MCP**); for consent and account changes use **Accounts and sharing** or **Organisation AI pool**; for provider eligibility use **Supported credentials**, **Quota weighting**, **Routing defaults** and **Routing inspection**. Guard refusals and `plan_only_client_required` are under **Recovery**.
 
 ### Connect
 
 Swarm2 is a remote MCP server (Streamable HTTP, `https://swarm2-mcp.netconnect.ro/mcp`, Keycloak realm `netconnect`, pre-registered public OAuth client `swarm2-mcp`, PKCE, no client secret or DCR) that keeps a project's plan, decisions, handoffs and runs in PostgreSQL and executes coding tasks on isolated remote workers. For client setup, add that production Streamable HTTP endpoint and complete browser OAuth with the public client above. The Claude Code plugin uses `${user_config.baseUrl}/mcp`; `baseUrl` is configurable and defaults to `https://swarm2-mcp.netconnect.ro`. Use the intended service URL and confirm the connection with `swarm_capabilities` and `swarm_projects`.
 
-Client support: Claude Code is verified; ChatGPT and Codex are not yet verified (install routes, plan limits and the evidence checklist are in `docs/clients/chatgpt.md` and `docs/clients/codex.md`).
+Give setup for the user's actual client only; ask which client and surface when unclear.
+
+| Client | Setup | Recorded compatibility (as of 2026-11-27) |
+| --- | --- | --- |
+| Claude Code | Manual MCP connection, then `/mcp` → **Authenticate**; or the marketplace plugin (commands under [Recovery](#plan-only-client-gate)). | OAuth verified with the manual connection. |
+| Codex CLI | `codex plugin marketplace add Netconnect-NCY/claude-plugins`, then install `swarm2` from the Plugins directory; or a manual MCP entry. | Not yet verified live. IDE extension and Codex cloud: unknown. |
+| ChatGPT Chat (web, desktop, mobile) | The account/workspace plugin or a custom remote MCP connection with OAuth, using the host's own menus. No CLI, terminal or `/plugin` command applies. | Partial evidence: on 2026-11-27 authenticated Swarm2 operations succeeded through one private App connection in ChatGPT web for an owner account. Desktop, mobile, other users, other roles and other workspaces remain unverified. |
+| Other MCP clients | Streamable HTTP plus OAuth 2.1 authorization code with PKCE (S256), public client above. | Requirements only, not a verification. |
+
+A shipped catalog entry, package artifact or published remote app is not an installed, authenticated or live capability on the user's client. Report only what that client currently shows: a successful `swarm_capabilities` / `swarm_projects` call and its tool list. That ChatGPT web evidence is not a public-directory listing or a general compatibility claim; live tool discovery on the user's own connection wins over this table. Unknown stays unknown; a local CLI install does not connect ChatGPT web, and a verified callback on one client proves nothing for another. Routing fixtures and phrase tests check this guidance text, not live client or model behavior. Install routes, plan limits and the evidence checklist live in the source repository's `docs/clients/chatgpt.md` and `docs/clients/codex.md`.
+
+### Owner approvals through MCP
+
+Live tools may lag the repository; use capability discovery (`swarm_capabilities`, the client's tool list) before naming a tool. When current discovery advertises them, a project owner who explicitly asked to approve an already-pending production deployment may use `swarm_deploy_approval_review` (`repo`, `deployment_id`; read-only; returns the exact SHA, scope and `approval_binding`) and then `swarm_deploy_approve` (the same `repo` and `deployment_id`, `approve: true`, the same `merge_sha`, the complete binding and an `idempotency_key`). The authenticated owner of that request is the approver; any change since the review refuses and needs a new review. A maintainer or an agent acting on its own initiative cannot approve, and these tools never reject, cancel or change targets.
+
+The supported fallbacks remain: the owner's confirmation prompt (MCP elicitation) from `swarm_deploy_request` in the owner's own client, or the deployment web page with fresh login. Any answer other than approval, a timeout or an unsupported client leaves the deployment pending. `swarm_deploy_auto_prod` and `swarm_project_autopilot_set` (enable) only return a confirmation link for the human owner; auto-merge/autopilot is switched on only by that owner in the browser. Scope-changing steering still needs re-approval by an owner or maintainer at the run's `pending_approval_url`. Every membership, RBAC, consent and client-gate check applies unchanged.
 
 ### Accounts and sharing
 
@@ -52,7 +67,7 @@ The pool accepts exactly the AI provider/kind pairs in `CREDENTIAL_OPTIONS`:
 | `openai` | `api_key`, `subscription_token` |
 | `glm` | `api_key` |
 | `deepseek` | `api_key` |
-| `kimi` | `api_key` |
+| `kimi` | `api_key`, `subscription_token` (Kimi Code subscription login from `kimi login`) |
 | `anthropic_compatible` | `api_key` |
 | `qwen` | `api_key` |
 | `xai` | `api_key` |
@@ -60,9 +75,9 @@ The pool accepts exactly the AI provider/kind pairs in `CREDENTIAL_OPTIONS`:
 
 The pool accepts all AI provider/kind pairs from `CREDENTIAL_OPTIONS`; other combinations are invalid. Anthropic accepts `oauth_token` as well as `subscription_token` (the latter from `claude setup-token`). OpenAI subscription intake takes the complete `~/.codex/auth.json` from `codex login`.
 
-Qwen (Alibaba Model Studio Token Plan) is its own provider `qwen`, separate from `anthropic_compatible` (both may coexist): config `{region, model}` with a region from a fixed allowlist, default `ap-southeast-1` and `qwen3.8-max`; the API key is entered only on the credentials web page. An `anthropic_compatible` gateway requires an API key plus `config.base_url` and `config.model`, validated by the same rules as personal credentials: an HTTPS base URL resolving to public addresses and a single-token model ID (1–200 characters; no whitespace, quotes or control characters). The proxy revalidates the upstream destination at connection time. Kimi accepts only a Kimi Platform key from `platform.moonshot.ai` for `api.moonshot.ai`; Kimi Code subscription/OAuth logins and `platform.moonshot.cn` keys are unsupported.
+Qwen (Alibaba Model Studio Token Plan) is its own provider `qwen`, separate from `anthropic_compatible` (both may coexist): config `{region, model}` with a region from a fixed allowlist, default `ap-southeast-1` and `qwen3.8-max`; the API key is entered only on the credentials web page. An `anthropic_compatible` gateway requires an API key plus `config.base_url` and `config.model`, validated by the same rules as personal credentials: an HTTPS base URL resolving to public addresses and a single-token model ID (1–200 characters; no whitespace, quotes or control characters). The proxy revalidates the upstream destination at connection time. Kimi `api_key` is a Kimi Platform key from `platform.moonshot.ai` (workers call `api.moonshot.ai`); `platform.moonshot.cn` keys are not supported.
 
-**Kimi subscription gap (required follow-up).** `kimi/api_key` is supported. Current intake rejects Kimi subscription/OAuth credentials: there is no subscription kind, login/token intake or worker/pool wiring. Track that subsystem separately from pool delivery and obtain the owner’s scope decision before implementing it. Never infer implementation from a PR title or research notes.
+**Kimi Code subscription login.** `kimi/subscription_token` is supported for personal accounts and the organisation pool (including **Give to pool**). The user creates it in their own terminal with Kimi Code 2.3.3 in a dedicated `KIMI_CODE_HOME` (never their everyday `~/.kimi-code`), runs `kimi login`, chooses the region (`mainland-cn` or `global`) and runs the export helper shown on the credentials page; the exported JSON goes only into the page's secure field, never into chat. Legacy `~/.kimi` files are not the 2.3.3 format; do not paste them, re-login with 2.3.3. Start with `swarm_credentials_login_start({ provider: "kimi_code", scope: "me" })` or `swarm_credentials_link()`. `swarm_credentials_set` accepts the pair too, but the login then stays in chat history, so do not use it. After intake Swarm2 refreshes the login itself; the user must not run the CLI with the exported login again.
 
 `github` and `bunnyshell` are excluded from the AI pool. Existing `github_app` rows in `organization_credentials` remain controller-only and separate from AI pool status, management and worker loading; expanding AI support must not alter those rows or expose their secrets. Organisation Bunnyshell secrets also remain a separate controller-only facility.
 
@@ -82,7 +97,7 @@ Same-provider accounts within the selected source/model/billing tier are weighte
 
 **Reading the decision.** `swarm_run_get` returns `routing` (null before the first decision): `difficulty`, `classification_source`, requested `provider`/`model`/`effort`, `why` (policy and reason codes) and up to four bounded `reasons`. These are what the router *requested*; `latest_attempt.model` is the model the worker observed. The control pane and `/me/control-panel` show the same line per run; classification reasons are hidden from teammates who cannot see the run's goal and dropped if they cannot be redacted. Free text is redacted before truncation; after mounted credentials are released, raw history model/reasons are withheld. Heuristic reasons require the fixed server allowlist. Malformed history yields no routing summary. Raw candidates and account references are never exposed. Old servers omit `routing`; treat it as optional.
 
-**Seeing the routing table (read before you ask for a specific model).** `swarm_routing_table({repo?})` shows every catalog model with `codingPower`, `tier`, `priceClass` and, per source (own subscription, pool subscription, own API key, pool API key), the state `ok`, `cooling` (until), `reserved` (weekly reserve: used % and reserve %, until = the weekly reset), `exhausted` or `missing`; `reachable` means the router could use it for you now. Call it when a run waits in `waiting_quota`, before pinning a provider/model, or when the human asks what is available. `swarm_routing_explain({repo, difficulty 1-5})` previews, without creating a run, which model and account the router would choose for that difficulty and why each candidate was skipped (stable reasons such as `account_cooling`, `weekly_reserve`, `not_chosen_higher_cost`; `weekly_reserve` = a subscription account kept free for its owner once its weekly usage reaches 100 minus its reserve %, default 2; a run whose every account is reserved waits in `waiting_quota` until the weekly reset); `swarm_run_get` carries the same for a real run as `routing_explanation`. Accounts show as labels only (yours by type, the pool as `pool`). The default source preference is own subscription → pool subscription → own API key → pool API key, but the router really tries all your own accounts first and the pool only when none of them yields a choice, then ranks by difficulty policy, effort fit, capability and expected cost; a subscription without a usage measurement ranks after priced API keys. Trust the explain output over the default order. If the human says their account was reset early, call `swarm_credentials_recheck({scope:'me'})` (`scope:'org'` for pool accounts, owners/admins only): it asks the provider's status endpoint now (only providers that have one, today Kimi Code; others report `skipped_no_status_endpoint`), ends the cooldown on a confirmed reset, and is limited to one check per account per minimum interval (10 minutes by default; the tool description states the configured one) and refused with `conflict` when the server disables re-checks. Never paste secrets into any of these.
+**Seeing the routing table (read before you ask for a specific model).** `swarm_routing_table({repo?})` shows every catalog model with `codingPower`, `tier`, `priceClass` and, per source (own subscription, pool subscription, own API key, pool API key), the state `ok`, `cooling` (until), `reserved` (weekly reserve: used % and reserve %, until = the weekly reset), `exhausted` or `missing`; `reachable` means the router could use it for you now. Call it when a run waits in `waiting_quota`, before pinning a provider/model, or when the human asks what is available. `swarm_routing_explain({repo, difficulty 1-5})` previews, without creating a run, which model and account the router would choose for that difficulty and why each candidate was skipped (stable reasons such as `account_cooling`, `weekly_reserve`, `not_chosen_higher_cost`; `weekly_reserve` = a subscription account kept free for its owner once its weekly usage reaches 100 minus its reserve %, default 2; a run whose every account is reserved waits in `waiting_quota` until the weekly reset); `swarm_run_get` carries the same for a real run as `routing_explanation`. Accounts show as labels only (yours by type, the pool as `pool`). The default source preference is own subscription → pool subscription → own API key → pool API key, but the router really tries all your own accounts first and the pool only when none of them yields a choice, then ranks by difficulty policy, effort fit, capability and expected cost; a subscription without a usage measurement ranks after priced API keys. Trust the explain output over the default order. If the human says their account was reset early, call `swarm_credentials_recheck({scope:'me'})` (`scope:'org'` for pool accounts, owners/admins only): it asks the provider's status endpoint now (only accounts that have one: today Kimi Code, Gemini and Claude (Anthropic) subscription logins and GLM API keys; others report `skipped_no_status_endpoint`), ends the cooldown on a confirmed reset, and is limited to one check per account per minimum interval (10 minutes by default; the tool description states the configured one) and refused with `conflict` when the server disables re-checks. Never paste secrets into any of these.
 
 ### xAI (Grok)
 
@@ -118,7 +133,7 @@ For project-acting calls by a non-owner, the server accepts two paths:
 
 On `plan_only_client_required`, do not retry and do not try to work around it. Inspect the returned `reason` and client details, then recover the actual client:
 
-- **Claude Code/Codex:** give these exact install/update commands:
+- **Claude Code/Codex:** give these exact Claude Code install/update commands (Codex CLI: the `codex plugin marketplace add` route under [Connect](#connect)):
 
 ```
 /plugin marketplace add Netconnect-NCY/claude-plugins

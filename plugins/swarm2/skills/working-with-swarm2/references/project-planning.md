@@ -10,14 +10,15 @@ Unregistered repositories use their normal workflow unless registration is reque
 
 ## Inputs
 
-`repo` (`owner/name`), current project membership/role, intended task and authorization, and any known record/run IDs. Use current tool schemas and `swarm_capabilities` to identify supported planning tools.
+`repo` (`owner/name`), current project membership/role, intended task and authorization, and any known record/run IDs. Use current tool schemas and `swarm_capabilities` to identify supported planning tools: the live server can lag the repository's deployment, so a tool or argument described here may be missing (or newer) on the server you are connected to. Never assume a tool exists because this procedure names it.
 
 ## Operations
 
 ### Open and inspect
 
 - `swarm_projects` (no input): projects you are a member of.
-- `swarm_open_project({ repo })` (read-only): bounded bundle (≤ 32768 bytes, `truncated` marker when cut) with the latest plan revision, current decisions and memory, latest checkpoint, recent runs (active and interrupted first; runs you requested or whose accounts you own add provider and latest handoff, plus `resume_hint` when interrupted), your role in `project.role`, read-only `project.auto_merge`, and `memory_export` status.
+- `swarm_open_project({ repo })` (read-only): bounded bundle (≤ 32768 bytes, `truncated` marker when cut) with the latest plan revision, current decisions and memory, latest checkpoint, recent runs (active and interrupted first; runs you requested or whose accounts you own add provider and latest handoff, plus `resume_hint` when interrupted), `queue` (runs not started, parked on quota with `eta`, or interrupted and not yet continued, each `{runId, status, reason, eta}`), `project_plan` summary, your role in `project.role`, read-only `project.auto_merge` / `project.autopilot`, and `memory_export` status.
+- A truncated bundle, an empty section or a missing field is not evidence that there is no work. Before concluding nothing is pending, page the detail: `swarm_plan_get`, `swarm_project_who`, `swarm_context_search`, `swarm_run_get` for each listed run, and `swarm_attention_list` when available.
 - `swarm_context_search({ repo, query, types?, include_superseded?, limit?, cursor? })`: full-text search over memory records; follow `next_cursor`.
 - `swarm_context_get({ repo, id })`: one record by id, superseded ones included.
 
@@ -32,13 +33,15 @@ For source/PR inspection, use [review and publication](review-publication.md).
 
 ### Draft and save
 
-Read/search code and run read-only commands or tests locally. Draft outside the repository if needed. Read `swarm_plan_get({repo})`, then send the plan with `swarm_plan_propose`; on a server without these tools, `swarm_plan_save` stores a revision. For server-generated block planning use [submission](submission.md).
+Read/search code and run read-only commands or tests locally. Draft outside the repository if needed. Read `swarm_plan_get({repo})`, then send the plan with `swarm_plan_propose`; on a server without these tools, the legacy `swarm_plan_save` stores a revision (also filed as a pending plan revision). For server-generated block planning use [submission](submission.md).
+
+- `swarm_plan_propose({ repo, base_version, changes })` (developer and up) files a pending revision. An owner or maintainer proposing from a client with confirmation prompts is asked Yes/No at once; otherwise it stays pending until approved or rejected on its `approval_url`. A pending revision is not approval; never claim one.
 
 - `swarm_memory_propose({ repo, type, body, title?, tags?, supersedes? })`: `type` is one of `requirement`, `decision`, `fact`, `observation`, `hypothesis`, `proposal`, `rejected`. Requirements tagged `constraint` are constraints. To correct a record, pass `supersedes` with its id; never re-write it silently.
 - `swarm_plan_save({ repo, content, summary?, expected_revision })`: new plan revision. `expected_revision` must equal the current revision (0 when there is no plan), else `revision_conflict` with `current_revision` and nothing is written. Reload, merge, retry.
-- `swarm_checkpoint({ repo, summary, next_actions?, open_questions? })`: session handoff linked to the latest plan revision; `next_actions` and `open_questions` are arrays of strings. Saving a plan or checkpoint does not record an approval.
+- `swarm_checkpoint({ repo, summary, run_id?, next_actions?, open_questions?, idempotency_key? })`: session handoff linked to the latest plan revision; `next_actions` and `open_questions` are arrays of strings. Without `run_id` it is a project checkpoint visible to all members; with `run_id` (you must be the run's requester or credential owner) it is private to the run's parties and stays out of Git exports. Saving a plan or checkpoint does not record an approval.
 
-Writing memory, plans and checkpoints needs the `owner` or `maintainer` role; `viewer` is read-only.
+Roles are `viewer`, `developer`, `maintainer` and `owner`. Writing memory, plans and project checkpoints needs `developer` or above; `viewer` is read-only. Approving plan revisions needs `maintainer` or `owner`.
 
 ### Register when requested
 
