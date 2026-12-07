@@ -234,14 +234,15 @@ class MarketplaceTests(unittest.TestCase):
             record = self.swarm2(document)
             record["clients"]["claude_code"]["live_support"] = "ready"
         self.change_json("catalog/plugin-readiness.json", claim)
-        self.assert_invalid("live support claimed without recorded verification evidence")
+        self.assert_invalid("live support claimed without current passing verification evidence")
 
     def test_historical_codex_failure_blocks_live_claim(self):
         def claim(document):
             record = self.swarm2(document)
             record["clients"]["codex"]["live_support"] = "ready"
             record["verification_evidence"].append({"client": "codex", "release": "0.6.280",
-                                                    "result": "passed", "observed": "contradicting pass"})
+                                                    "result": "passed", "status": "current",
+                                                    "observed": "contradicting pass"})
         self.change_json("catalog/plugin-readiness.json", claim)
         self.assert_invalid("release with recorded failure evidence")
 
@@ -251,6 +252,57 @@ class MarketplaceTests(unittest.TestCase):
         self.assertNotEqual(record["clients"]["codex"].get("live_support"), "ready")
         failures = [e for e in record["verification_evidence"] if e["release"] == "0.6.280" and e["result"] == "failed"]
         self.assertTrue(any("extensions" in e["observed"] for e in failures))
+
+    def test_verified_evidence_survives_a_later_release(self):
+        def claim(document):
+            record = self.swarm2(document)
+            record["clients"]["claude_code"]["live_support"] = "ready"
+            record["verification_evidence"].append({"client": "claude_code", "release": "0.6.279",
+                                                    "result": "passed", "status": "current",
+                                                    "observed": "read operation returned project context"})
+        self.change_json("catalog/plugin-readiness.json", claim)
+        self.assertEqual(CHECK.validate(self.root), [])
+
+    def test_historical_pass_alone_does_not_support_a_live_claim(self):
+        def claim(document):
+            record = self.swarm2(document)
+            record["clients"]["claude_code"]["live_support"] = "ready"
+            record["verification_evidence"].append({"client": "claude_code", "release": "0.6.200",
+                                                    "result": "passed", "status": "historical",
+                                                    "observed": "older pass"})
+        self.change_json("catalog/plugin-readiness.json", claim)
+        self.assert_invalid("without current passing verification evidence")
+
+    def test_evidence_without_status_is_rejected(self):
+        self.change_json("catalog/plugin-readiness.json",
+                         lambda d: self.swarm2(d)["verification_evidence"][0].pop("status"))
+        self.assert_invalid("verification evidence needs client, release, result, status and observed")
+
+    def test_unhashable_json_values_report_errors_instead_of_crashing(self):
+        def corrupt(document):
+            record = self.swarm2(document)
+            record["clients"]["codex"]["package_status"] = {"bad": 1}
+            record["clients"]["claude_code"]["manifest"] = ["x"]
+            record["clients"]["claude_code"]["live_support"] = []
+            record["verification_evidence"].append({"client": "codex", "release": "1", "result": {},
+                                                    "status": [], "observed": "x"})
+            document["catalogs"] = []
+        self.change_json("catalog/plugin-readiness.json", corrupt)
+        errors = self.assert_invalid("swarm2/codex: invalid client readiness")
+        self.assertTrue(any("catalog identity/path changed" in e for e in errors))
+
+    def test_unhashable_catalog_source_and_version_are_reported(self):
+        def corrupt(document):
+            entry = next(p for p in document["plugins"] if p["name"] == "swarm2")
+            entry["source"] = {"source": {"nested": True}, "url": ["x"]}
+            entry["version"] = {"v": 1}
+        self.change_json(".agents/plugins/marketplace.json", corrupt)
+        self.assert_invalid("swarm2 source must stay plugins/swarm2")
+
+    def test_inventory_with_wrong_shapes_is_reported(self):
+        self.change_json("catalog/plugin-readiness.json",
+                         lambda d: self.swarm2(d).update(clients=["codex"], distribution="local"))
+        self.assert_invalid("swarm2: distribution and clients must be objects")
 
 
 if __name__ == "__main__":

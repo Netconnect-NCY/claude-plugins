@@ -42,7 +42,7 @@
           "listed": true,
           "package_status": "repairs_pending",
           "manifest": ".claude-plugin/plugin.json",
-          "reason": "CLI package installed, but the server was absent from the clean-profile MCP list. The direct configuration reached the OAuth authorization URL. Release 0.6.280 is a recorded historical failure; live support stays not_ready until a new release is verified.",
+          "reason": "CLI package installed, but the server was absent from the clean-profile MCP list. The direct configuration reached the OAuth authorization URL. Release 0.6.280 is a recorded historical failure; Failed evidence is retained as historical; live support stays not_ready until current passing evidence is recorded.",
           "live_support": "not_ready"
         }
       },
