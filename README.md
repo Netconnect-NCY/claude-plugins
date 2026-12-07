@@ -7,7 +7,7 @@ account. If you already have a working connection to that service, reuse it.
 | --- | --- | --- |
 | Get help picking and connecting services | [NetConnect Setup](plugins/netconnect/README.md) (`netconnect`) | The guide opens in your AI client. It has no service sign-in of its own. |
 | Find tickets, projects and reports | [Sunday](plugins/sunday/README.md) (`sunday`) | A Sunday account with access to your work. |
-| Work with coding projects | [Swarm2](plugins/swarm2/README.md) (`swarm2`) | A Swarm2 account and access to your project. |
+| Work with coding projects | [Swarm2](plugins/swarm2/README.md) (`swarm2`) | A Swarm2 account and access to your project. [Per-client steps](#swarm2-by-client). |
 | Use the Fleet connection | [SSH-Fleet Connect](plugins/ssh-fleet-connect/README.md) (`ssh-fleet-connect`) | A Fleet role. The package source is public. |
 | Use Fleet with engineering skills and Claude hooks | [SSH-Fleet](https://github.com/Netconnect-NCY/ssh-fleet-plugin) (`ssh-fleet`) | GitHub read access to the private package and a Fleet role. Choose one Fleet package per client. |
 | Follow project delivery checkpoints | [Golden Path](https://github.com/Netconnect-NCY/golden-path) (`golden-path`) | GitHub read access to the private package. It has no bundled service sign-in. |
@@ -115,6 +115,54 @@ Start a fresh chat with the plugin enabled and try one small read.
 For a marketplace problem, include your client and version, plugin name, and the
 error with account details and tokens removed. [Marketplace issue tracker](https://github.com/Netconnect-NCY/claude-plugins/issues)
 
+## Swarm2 by client
+
+Install the official `swarm2` package, sign in with your own NetConnect
+account, then run the [first check](#check-the-connection). Details are in the
+[Swarm2 setup guide](plugins/swarm2/README.md).
+
+**How updates reach you.** The `plugins/swarm2` package here is synced from
+its source repository, usually daily. A sync changes this GitHub catalog only.
+Your client keeps its installed copy until you refresh the marketplace *and*
+update the package, then reload so the tool list is refreshed.
+
+**Claude Code.** Install with `/plugin marketplace add Netconnect-NCY/claude-plugins`
+and `/plugin install swarm2@netconnect`, then sign in through `/mcp`.
+Auto-update is off by default for this marketplace. You can turn it on under `/plugin` →
+**Marketplaces** → `netconnect`. To update now, run
+`/plugin marketplace update netconnect`, then `claude plugin update swarm2@netconnect`,
+and reload.
+
+**Codex CLI and Codex desktop.** Install with
+`codex plugin marketplace add Netconnect-NCY/claude-plugins` and
+`codex plugin add swarm2@netconnect-claude-plugins`, or use the
+[desktop link](codex://plugins/install/swarm2?marketplace=netconnect-claude-plugins).
+Then sign in with `codex mcp login swarm2`. Running `codex plugin marketplace upgrade netconnect-claude-plugins`
+refreshes the Git marketplace snapshot only. It does not update the installed
+package, so reinstall the plugin afterwards. The opt-in helper
+`scripts/swarm2_codex_upgrade.py` documents its steps in its `--help` output.
+To verify, check that `swarm2` appears in `codex mcp list`.
+**Known issue:** release 0.6.280 does not work in Codex CLI 0.172.0 or Codex
+desktop 0.174.0-alpha.17. The plugin shows its skill but no MCP server, because
+its `mcp.json` uses an `extensions` key that Codex rejects. Codex live support
+stays marked not ready until a fixed release is verified. In the meantime, see
+[Codex CLI connection help](#codex-cli-connection-help) for a recovery step.
+
+**ChatGPT.** The hosted chat in ChatGPT web uses a cloud connector entry. A package
+imported from this marketplace marked **Desktop only** works only in the
+desktop app. A workspace admin registers the cloud entry or imports the
+marketplace once, as described in [ChatGPT web](#chatgpt-web) and
+[ChatGPT / Codex desktop](#chatgpt--codex-desktop). After that, each user connects
+with their own account.
+
+**Antigravity and other MCP clients.** The package includes an Antigravity
+manifest. Follow the [Antigravity steps](plugins/swarm2/README.md#antigravity).
+This repository does not publish a separate setup for generic MCP clients.
+
+**Recovery and duplicates.** Use the official plugin as your default. Avoid
+adding a parallel manual connection. If you used a private or hand-made Swarm2
+connection before, keep it until the official plugin passes the first check. Then remove the old connection so the tools are not duplicated.
+
 ## Codex CLI connection help
 
 On Codex CLI 0.172.0, all six packages installed in a clean profile with the
@@ -122,7 +170,7 @@ required GitHub access. Fleet appeared in `codex mcp list`. Sunday and Swarm2
 were absent from that list.
 
 **Swarm2.** If the server is absent and you have no existing Swarm2 connection,
-you can keep the marketplace package for its skill and add these entries to
+as a temporary recovery step (not the default) you can keep the marketplace package for its skill and add these entries to
 your Codex user `config.toml`.
 
 ```toml
