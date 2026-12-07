@@ -1,5 +1,5 @@
+import fcntl
 import json
-import os
 import stat
 import subprocess
 import sys
@@ -10,119 +10,154 @@ from pathlib import Path
 
 SCRIPT = Path(__file__).resolve().parents[1] / "scripts" / "swarm2_codex_upgrade.py"
 MP = "netconnect-claude-plugins"
+URL = "https://github.com/Netconnect-NCY/claude-plugins.git"
 
+# Fake codex mimicking 0.172.0 semantics: `plugin list` reports the installed
+# copy only (installed_version preferred over local_version); `marketplace
+# upgrade` refreshes the snapshot under the marketplace root.
 FAKE = textwrap.dedent('''\
     #!PYTHON
     import json, os, sys
     from pathlib import Path
-    sc = json.loads(Path(os.environ["FAKE_SCENARIO"]).read_text())
-    log = Path(os.environ["FAKE_LOG"])
+    URL = "https://github.com/Netconnect-NCY/claude-plugins.git"
+    d = Path(os.environ["FAKE_DIR"])
+    sc = json.loads((d / "scenario.json").read_text())
+    st = json.loads((d / "state.json").read_text())
     a = sys.argv[1:]
-    with log.open("a") as f:
+    with (d / "log").open("a") as f:
         f.write(" ".join(a) + "\\n")
-    if a and a[-1] == "--help":
-        key = " ".join(a[:-1])
-        print(sc.get("help", {}).get(key, "add list marketplace upgrade --json --available"))
-        sys.exit(0)
-    def entry(v, path="plugins/swarm2"):
-        return {"name": "swarm2", "marketplaceName": "%s", "version": v,
-                "source": {"source": "git-subdir", "path": path,
-                           "url": "https://github.com/Netconnect-NCY/claude-plugins.git"}}
-    if a[:2] == ["plugin", "list"]:
-        upgraded = any("marketplace upgrade" in l and "--help" not in l for l in log.read_text().splitlines())
-        v = sc["catalog"] if upgraded else sc["installed"]
-        print("WARNING: noise")
-        print(json.dumps({"installed": [entry(v, sc.get("path", "plugins/swarm2"))]
-                          if sc["installed"] else [], "available": []}))
+    def write_catalog(version, entries=None, url=URL, manifest=None):
+        root = d / "mp"
+        (root / ".agents/plugins").mkdir(parents=True, exist_ok=True)
+        (root / "plugins/swarm2").mkdir(parents=True, exist_ok=True)
+        e = {"name": "swarm2", "version": version,
+             "source": {"source": "git-subdir", "url": url, "path": "plugins/swarm2"}}
+        (root / ".agents/plugins/marketplace.json").write_text(
+            json.dumps({"plugins": [e] * (entries or 1)}))
+        (root / "plugins/swarm2/plugin.json").write_text(
+            json.dumps({"name": "swarm2", "version": manifest or version}))
+    if sc.get("fail") and sc["fail"] == a[:3]:
+        sys.stderr.write("fatal https://user:secret@example.com"); sys.exit(1)
+    if a[:3] == ["plugin", "marketplace", "list"]:
+        if "raw_mp" in sc:
+            print(sc["raw_mp"]); sys.exit(0)
+        m = {"name": "MP", "root": str(d / "mp"),
+             "marketplaceSource": {"sourceType": "git", "source": sc.get("mp_url", URL)}}
+        print(json.dumps({"marketplaces": [m] * sc.get("mp_count", 1)}))
+    elif a[:2] == ["plugin", "list"]:
+        inst = []
+        if st.get("installed"):
+            inst = [{"name": "swarm2", "marketplaceName": "MP",
+                     "installed_version": st["installed"], "local_version": "0.0.1",
+                     "enabled": sc.get("enabled", True),
+                     "source": {"path": "plugins/swarm2"}}]
+        print(json.dumps({"installed": inst, "available": []}))
     elif a[:3] == ["plugin", "marketplace", "upgrade"]:
+        write_catalog(sc["catalog"], sc.get("entries"), sc.get("url", URL), sc.get("manifest"))
         print("{}")
     elif a[:2] == ["plugin", "add"]:
-        if sc.get("add_fail"):
-            sys.stderr.write("boom"); sys.exit(1)
-        print(json.dumps(entry(sc.get("add_version", sc["catalog"]))))
-    elif a[:2] == ["mcp", "list"]:
-        print(json.dumps(sc.get("mcp", [{"name": "swarm2", "auth_status": "o_auth"}])))
+        st["installed"] = sc.get("add_version", sc["catalog"])
+        (d / "state.json").write_text(json.dumps(st))
+        print("{}")
     else:
         sys.exit(2)
-''' % MP).replace("PYTHON", sys.executable)
+''').replace("PYTHON", sys.executable).replace("MP", MP)
 
 
 class UpgradeTest(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
-        d = Path(self.tmp.name)
-        self.codex = d / "codex"
+        self.d = Path(self.tmp.name)
+        self.codex = self.d / "codex"
         self.codex.write_text(FAKE)
         self.codex.chmod(self.codex.stat().st_mode | stat.S_IEXEC)
-        self.scenario = d / "scenario.json"
-        self.log = d / "log"
-        self.log.write_text("")
+        (self.d / "log").write_text("")
 
     def tearDown(self):
         self.tmp.cleanup()
 
-    def run_helper(self, **scenario):
-        self.scenario.write_text(json.dumps(scenario))
-        env = dict(os.environ, FAKE_SCENARIO=str(self.scenario), FAKE_LOG=str(self.log))
-        p = subprocess.run([sys.executable, str(SCRIPT), "--codex", str(self.codex)],
-                           capture_output=True, text=True, env=env, timeout=60)
+    def run_tool(self, installed="0.6.280", **sc):
+        sc.setdefault("catalog", "0.6.281")
+        (self.d / "scenario.json").write_text(json.dumps(sc))
+        (self.d / "state.json").write_text(json.dumps({"installed": installed}))
+        p = subprocess.run([sys.executable, str(SCRIPT), "--codex", str(self.codex),
+                            "--lock-file", str(self.d / "lock")],
+                           capture_output=True, text=True, timeout=60,
+                           env={"FAKE_DIR": str(self.d), "PATH": "/usr/bin:/bin"})
+        self.assertNotIn("secret", p.stdout + p.stderr)
+        self.assertNotIn("ready", p.stdout)
         return p.returncode, json.loads(p.stdout)
 
-    def calls(self):
-        return [l for l in self.log.read_text().splitlines() if not l.endswith("--help")]
+    def adds(self):
+        return [l for l in (self.d / "log").read_text().splitlines()
+                if l.startswith("plugin add")]
 
-    def test_upgraded(self):
-        rc, out = self.run_helper(installed="0.6.280", catalog="0.6.281")
-        self.assertEqual((rc, out["state"], out["ready"]), (0, "upgraded", True))
-        self.assertIn(f"plugin add swarm2@{MP} --json", self.calls())
-        self.assertFalse(any("remove" in c for c in self.log.read_text().splitlines()
-                             if not c.endswith("--help")))
+    def test_upgrade_two_versions(self):
+        rc, out = self.run_tool("0.6.280", catalog="0.6.281")
+        self.assertEqual((rc, out["state"], out["previous"], out["version"]),
+                         (0, "upgraded", "0.6.280", "0.6.281"))
+        self.assertEqual(out["detail"], "verified installed version 0.6.281")
+        self.assertEqual(out["mcp_runtime"], "UNVERIFIED")
+        self.assertEqual(self.adds(), [f"plugin add swarm2@{MP} --json"])
+
+    def test_fresh_install(self):
+        rc, out = self.run_tool(None, catalog="0.6.280")
+        self.assertEqual((rc, out["state"], out["version"]), (0, "upgraded", "0.6.280"))
 
     def test_noop(self):
-        rc, out = self.run_helper(installed="0.6.281", catalog="0.6.281")
+        rc, out = self.run_tool("0.6.281", catalog="0.6.281")
         self.assertEqual((rc, out["state"]), (0, "noop"))
-        self.assertFalse(any(c.startswith("plugin add") for c in self.calls()))
-
-    def test_upgrade_failure(self):
-        rc, out = self.run_helper(installed="0.6.280", catalog="0.6.281", add_fail=True)
-        self.assertEqual((rc, out["state"]), (4, "upgrade-failed"))
+        self.assertEqual(self.adds(), [])
 
     def test_downgrade_refused(self):
-        rc, out = self.run_helper(installed="0.6.281", catalog="0.6.280")
+        rc, out = self.run_tool("0.7.0", catalog="0.6.281")
         self.assertEqual((rc, out["state"]), (5, "downgrade-refused"))
-        self.assertFalse(any(c.startswith("plugin add") for c in self.calls()))
+        self.assertEqual(self.adds(), [])
 
-    def test_version_drift(self):
-        rc, out = self.run_helper(installed="0.6.280", catalog="0.6.282", add_version="0.6.281")
-        self.assertEqual((rc, out["state"]), (6, "version-drift"))
+    def test_failures(self):
+        cases = [
+            ({"mp_count": 2}, 3),
+            ({"mp_count": 0}, 3),
+            ({"entries": 2}, 3),
+            ({"mp_url": "https://github.com/evil/claude-plugins.git"}, 3),
+            ({"url": "https://github.com/evil/claude-plugins.git"}, 3),
+            ({"enabled": False}, 3),
+            ({"catalog": "0.6.x"}, 3),
+            ({"catalog": "1.0"}, 3),
+            ({"manifest": "0.6.999"}, 6),
+            ({"add_version": "0.6.280"}, 6),
+            ({"fail": ["plugin", "marketplace", "upgrade"]}, 4),
+            ({"fail": ["plugin", "add", f"swarm2@{MP}"]}, 4),
+            ({"fail": ["plugin", "list", "--json"]}, 2),
+            ({"raw_mp": "not json"}, 2),
+            ({"raw_mp": "[]"}, 2),
+            ({"raw_mp": json.dumps({"marketplaces": [1]})}, 2),
+            ({"raw_mp": json.dumps({"marketplaces": [{"name": MP, "root": "/x",
+              "marketplaceSource": {"sourceType": "git", "source": ["unhashable"]}}]})}, 3),
+            ({"raw_mp": json.dumps({"marketplaces": [{"name": MP, "root": "/x",
+              "marketplaceSource": "git"}]})}, 3),
+        ]
+        for sc, code in cases:
+            with self.subTest(sc=sc):
+                (self.d / "log").write_text("")
+                rc, out = self.run_tool(**sc)
+                self.assertEqual(rc, code, out)
+                self.assertNotIn("verified", out["detail"])
 
-    def test_missing_mcp_like_0_6_280(self):
-        rc, out = self.run_helper(installed="0.6.279", catalog="0.6.280", mcp=[])
-        self.assertEqual((rc, out["state"], out["ready"]), (7, "mcp-missing", False))
+    def test_lock_contention(self):
+        with open(self.d / "lock", "w") as f:
+            fcntl.flock(f, fcntl.LOCK_EX)
+            rc, out = self.run_tool()
+        self.assertEqual((rc, out["state"]), (9, "locked"))
+        self.assertEqual((self.d / "log").read_text(), "")
 
-    def test_sign_in_required(self):
-        rc, out = self.run_helper(installed="0.6.281", catalog="0.6.281",
-                                  mcp=[{"name": "swarm2", "auth_status": "not_logged_in"}])
-        self.assertEqual((rc, out["state"]), (8, "sign-in-required"))
-
-    def test_unsupported_cli(self):
-        rc, out = self.run_helper(installed="0.6.281", catalog="0.6.281",
-                                  help={"plugin marketplace": "add list remove"})
-        self.assertEqual((rc, out["state"]), (2, "unsupported-cli"))
-        self.assertEqual(self.calls(), [])
-
-    def test_missing_executable(self):
-        self.codex.unlink()
-        rc, out = self.run_helper(installed="0.6.281", catalog="0.6.281")
-        self.assertEqual((rc, out["state"]), (2, "unsupported-cli"))
-
-    def test_unsupported_install_not_installed(self):
-        rc, out = self.run_helper(installed=None, catalog="0.6.281")
-        self.assertEqual((rc, out["state"]), (3, "unsupported-install"))
-
-    def test_unsupported_install_wrong_source(self):
-        rc, out = self.run_helper(installed="0.6.281", catalog="0.6.281", path="plugins/other")
-        self.assertEqual((rc, out["state"]), (3, "unsupported-install"))
+    def test_server_names_never_imply_ready(self):
+        rc, out = self.run_tool()
+        self.assertEqual(out["mcp_runtime"], "UNVERIFIED")
+        self.assertNotIn("mcp list", (self.d / "log").read_text())
+        src = SCRIPT.read_text()
+        self.assertNotIn('"mcp", "list"', src)
+        self.assertNotIn("--source-url", src)
 
 
 if __name__ == "__main__":
