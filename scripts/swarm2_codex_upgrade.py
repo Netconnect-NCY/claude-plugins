@@ -1,60 +1,50 @@
 #!/usr/bin/env python3
-"""Opt-in unattended Swarm2 upgrade helper for a local Codex CLI install.
+"""Opt-in Swarm2 upgrade helper for a local Codex CLI install.
 
-Runs once and exits; it never schedules itself, prompts, removes or
-reinstalls plugins, edits Codex config, or handles tokens. It only uses
-Codex CLI commands verified against codex-cli 0.160.0 help output:
+Runs once and exits; it never schedules itself, prompts, removes plugins,
+edits Codex config, or handles credentials. Codex CLI commands used:
 
+  codex plugin marketplace list --json
   codex plugin list --json --available
   codex plugin marketplace upgrade <MARKETPLACE> --json
   codex plugin add swarm2@<MARKETPLACE> --json
-  codex mcp list --json
 
-If any of these subcommands/flags are missing from `--help`, the helper
-exits "unsupported" instead of guessing. Codex has no per-plugin "update"
-command: `marketplace upgrade` only refreshes the Git marketplace snapshot,
-so the helper re-runs `plugin add` for swarm2 when the catalog is newer.
+The catalog version is read from the refreshed marketplace snapshot on disk
+(<root>/.agents/plugins/marketplace.json and the swarm2 plugin.json it points
+to), never from `plugin list`, which reports only the installed copy.
+The marketplace must be configured exactly once with the official Git source.
 
-Readiness is never inferred from package install alone: a swarm2 MCP server
-must be listed by `codex mcp list` and must not report a pending sign-in.
-(Swarm2 0.6.280 installs but exposes zero MCP servers in Codex 0.172.0 and
-desktop 0.174.0-alpha.17, so it reports "mcp-missing".)
+Success means only "verified installed version X". MCP runtime readiness is
+always UNVERIFIED: confirm it by calling a Swarm2 read tool inside Codex.
 
 Exit codes:
-  0 noop / upgraded (ready)   2 unsupported CLI       3 unsupported install
-  4 upgrade failed            5 downgrade refused     6 version drift
-  7 MCP server missing        8 sign-in required
-
-Example schedule (not installed by this script), daily cron:
-  15 4 * * * /usr/bin/python3 /path/to/swarm2_codex_upgrade.py --codex /usr/local/bin/codex
-launchd: a LaunchAgent plist with ProgramArguments set to the same command
-and StartCalendarInterval {Hour=4, Minute=15}.
+  0 noop / upgraded           2 CLI error / unexpected output
+  3 unsupported install       4 upgrade failed     5 downgrade refused
+  6 version drift             9 another run holds the lock
 """
 from __future__ import annotations
 
 import argparse
+import fcntl
 import json
+import os
+import re
 import subprocess
 import sys
+import tempfile
+from pathlib import Path
 
 PLUGIN = "swarm2"
-DEFAULT_MARKETPLACE = "netconnect-claude-plugins"
+MARKETPLACE = "netconnect-claude-plugins"
 SOURCE_PATH = "plugins/swarm2"
 SOURCE_URL = "https://github.com/Netconnect-NCY/claude-plugins.git"
+CATALOG = Path(".agents/plugins/marketplace.json")
+VERSION_RE = re.compile(r"^(\d+)\.(\d+)\.(\d+)$")
 
 EXIT = {
-    "noop": 0, "upgraded": 0, "unsupported-cli": 2, "unsupported-install": 3,
-    "upgrade-failed": 4, "downgrade-refused": 5, "version-drift": 6,
-    "mcp-missing": 7, "sign-in-required": 8,
+    "noop": 0, "upgraded": 0, "cli-error": 2, "unsupported-install": 3,
+    "upgrade-failed": 4, "downgrade-refused": 5, "version-drift": 6, "locked": 9,
 }
-REQUIRED_HELP = [
-    (["plugin", "--help"], ["add", "list", "marketplace"]),
-    (["plugin", "list", "--help"], ["--json", "--available"]),
-    (["plugin", "marketplace", "--help"], ["upgrade"]),
-    (["plugin", "marketplace", "upgrade", "--help"], ["--json"]),
-    (["plugin", "add", "--help"], ["--json"]),
-    (["mcp", "list", "--help"], ["--json"]),
-]
 
 
 class Failure(Exception):
@@ -65,12 +55,10 @@ class Failure(Exception):
 
 
 def version_key(v):
-    parts = []
-    for p in str(v).split("-")[0].split("."):
-        if not p.isdigit():
-            raise Failure("unsupported-install", f"unparseable version {v!r}")
-        parts.append(int(p))
-    return tuple(parts)
+    m = VERSION_RE.match(v) if isinstance(v, str) else None
+    if not m:
+        raise Failure("unsupported-install", "malformed version")
+    return tuple(int(p) for p in m.groups())
 
 
 class Codex:
@@ -78,115 +66,144 @@ class Codex:
         self.exe = exe
         self.timeout = timeout
 
-    def run(self, args):
+    def json(self, args, state):
+        cmd = "codex " + " ".join(args[:3])
         try:
             p = subprocess.run([self.exe, *args], capture_output=True, text=True,
                                timeout=self.timeout, stdin=subprocess.DEVNULL)
-        except (OSError, subprocess.TimeoutExpired) as e:
-            raise Failure("unsupported-cli", f"cannot run codex {' '.join(args)}: {e}")
-        return p.returncode, p.stdout, p.stderr
-
-    def json(self, args, state):
-        rc, out, err = self.run(args)
-        if rc != 0:
-            raise Failure(state, f"codex {' '.join(args)} exited {rc}: {err.strip()[:300]}")
-        start = min((i for i in (out.find("{"), out.find("[")) if i >= 0), default=-1)
+        except (OSError, subprocess.TimeoutExpired):
+            raise Failure("cli-error", f"cannot run {cmd}")
+        # stderr is never echoed: it may contain URLs, tokens or config.
+        if p.returncode != 0:
+            raise Failure(state, f"{cmd} exited {p.returncode}")
         try:
-            return json.loads(out[start:]) if start >= 0 else None
+            return json.loads(p.stdout)
         except ValueError:
-            raise Failure(state, f"codex {' '.join(args)} returned non-JSON output")
+            raise Failure("cli-error", f"{cmd} returned non-JSON output")
 
 
-def check_cli(codex):
-    for args, needles in REQUIRED_HELP:
-        rc, out, _ = codex.run(args)
-        missing = [n for n in needles if n not in out]
-        if rc != 0 or missing:
-            raise Failure("unsupported-cli",
-                          f"codex {' '.join(args[:-1])} lacks {missing or 'help'}")
-
-
-def find_plugin(listing, marketplace):
-    if not isinstance(listing, dict):
-        raise Failure("unsupported-cli", "unexpected plugin list JSON shape")
-    for bucket in ("installed", "available"):
-        for e in listing.get(bucket) or []:
-            if e.get("name") == PLUGIN and e.get("marketplaceName") == marketplace:
-                return bucket, e
-    return None, None
-
-
-def verify_identity(entry, source_url):
-    src = entry.get("source") or {}
-    if src.get("path") != SOURCE_PATH or (source_url and src.get("url") != source_url):
+def find_marketplace(codex):
+    data = codex.json(["plugin", "marketplace", "list", "--json"], "cli-error")
+    items = data.get("marketplaces") if isinstance(data, dict) else None
+    if not isinstance(items, list) or not all(isinstance(m, dict) for m in items):
+        raise Failure("cli-error", "unexpected marketplace list JSON shape")
+    match = [m for m in items if m.get("name") == MARKETPLACE]
+    if len(match) != 1:
         raise Failure("unsupported-install",
-                      f"swarm2 source is {src.get('url')}:{src.get('path')}, "
-                      f"expected {source_url}:{SOURCE_PATH}")
+                      f"expected exactly one {MARKETPLACE} marketplace, found {len(match)}")
+    m = match[0]
+    src = m.get("marketplaceSource")
+    if not (isinstance(src, dict) and src.get("sourceType") == "git"
+            and src.get("source") == SOURCE_URL):
+        raise Failure("unsupported-install", f"{MARKETPLACE} is not the official Git source")
+    root = m.get("root")
+    if not isinstance(root, str) or not root:
+        raise Failure("cli-error", "marketplace root missing")
+    return Path(root)
 
 
-def check_mcp(codex):
-    servers = codex.json(["mcp", "list", "--json"], "unsupported-cli") or []
-    if isinstance(servers, dict):
-        servers = servers.get("servers") or []
-    match = [s for s in servers if isinstance(s, dict) and PLUGIN in str(s.get("name", ""))]
+def read_json(path):
+    try:
+        return json.loads(path.read_text())
+    except (OSError, ValueError):
+        raise Failure("unsupported-install", f"cannot read {path.name} in marketplace snapshot")
+
+
+def catalog_version(root):
+    data = read_json(root / CATALOG)
+    plugins = data.get("plugins") if isinstance(data, dict) else None
+    if not isinstance(plugins, list):
+        raise Failure("unsupported-install", "malformed marketplace catalog")
+    match = [p for p in plugins if isinstance(p, dict) and p.get("name") == PLUGIN]
+    if len(match) != 1:
+        raise Failure("unsupported-install",
+                      f"expected exactly one {PLUGIN} catalog entry, found {len(match)}")
+    src = match[0].get("source")
+    if not (isinstance(src, dict) and src.get("url") == SOURCE_URL
+            and src.get("path") == SOURCE_PATH):
+        raise Failure("unsupported-install", f"{PLUGIN} catalog entry has wrong source")
+    version = match[0].get("version")
+    version_key(version)
+    manifest = read_json(root / SOURCE_PATH / "plugin.json")
+    if not isinstance(manifest, dict) or manifest.get("name") != PLUGIN \
+            or manifest.get("version") != version:
+        raise Failure("version-drift", f"{PLUGIN} plugin.json does not match catalog {version}")
+    return version
+
+
+def installed_state(codex):
+    data = codex.json(["plugin", "list", "--json", "--available"], "cli-error")
+    items = data.get("installed") if isinstance(data, dict) else None
+    if not isinstance(items, list):
+        raise Failure("cli-error", "unexpected plugin list JSON shape")
+    match = [e for e in items if isinstance(e, dict) and e.get("name") == PLUGIN
+             and e.get("marketplaceName") == MARKETPLACE]
     if not match:
-        raise Failure("mcp-missing", f"no {PLUGIN} MCP server in `codex mcp list` "
-                      f"({len(servers)} servers listed)")
-    for s in match:
-        auth = str(s.get("auth_status") or s.get("authStatus") or "").lower()
-        if auth in ("not_logged_in", "notloggedin", "unauthenticated", "required"):
-            raise Failure("sign-in-required",
-                          f"run `codex mcp login {s.get('name')}` interactively")
+        return None
+    if len(match) > 1:
+        raise Failure("unsupported-install", f"{PLUGIN} installed more than once")
+    e = match[0]
+    if e.get("enabled") is not True:
+        raise Failure("unsupported-install", f"{PLUGIN} is disabled; enable it in Codex first")
+    src = e.get("source")
+    if isinstance(src, dict) and src.get("path") not in (None, SOURCE_PATH):
+        raise Failure("unsupported-install", f"installed {PLUGIN} has wrong source")
+    if src is not None and not isinstance(src, dict):
+        raise Failure("cli-error", "unexpected installed source shape")
+    version = e.get("installed_version") or e.get("local_version")
+    version_key(version)
+    return version
 
 
-def upgrade(codex, marketplace, source_url):
-    check_cli(codex)
-    listing_args = ["plugin", "list", "--json", "--available"]
-    bucket, before = find_plugin(codex.json(listing_args, "unsupported-cli"), marketplace)
-    if bucket != "installed":
-        raise Failure("unsupported-install",
-                      f"{PLUGIN}@{marketplace} is not installed; install it manually first")
-    verify_identity(before, source_url)
-    installed = before.get("version")
+def upgrade(codex):
+    root = find_marketplace(codex)
+    installed = installed_state(codex)
+    codex.json(["plugin", "marketplace", "upgrade", MARKETPLACE, "--json"], "upgrade-failed")
+    if find_marketplace(codex) != root:
+        raise Failure("version-drift", "marketplace root changed during upgrade")
+    catalog = catalog_version(root)
+    if installed is not None:
+        if version_key(catalog) < version_key(installed):
+            raise Failure("downgrade-refused", f"catalog {catalog} < installed {installed}")
+        if catalog == installed:
+            return "noop", installed, installed
+    codex.json(["plugin", "add", f"{PLUGIN}@{MARKETPLACE}", "--json"], "upgrade-failed")
+    got = installed_state(codex)
+    if got != catalog or catalog_version(root) != catalog:
+        raise Failure("version-drift", f"installed {got}, catalog {catalog}")
+    return "upgraded", installed, got
 
-    codex.json(["plugin", "marketplace", "upgrade", marketplace, "--json"], "upgrade-failed")
-    _, after = find_plugin(codex.json(listing_args, "unsupported-cli"), marketplace)
-    if after is None:
-        raise Failure("unsupported-install", f"{PLUGIN} vanished from {marketplace}")
-    verify_identity(after, source_url)
-    catalog = after.get("version")
 
-    if version_key(catalog) < version_key(installed):
-        raise Failure("downgrade-refused", f"catalog {catalog} < installed {installed}")
-    state = "noop"
-    if version_key(catalog) > version_key(installed):
-        res = codex.json(["plugin", "add", f"{PLUGIN}@{marketplace}", "--json"],
-                         "upgrade-failed") or {}
-        got = res.get("version") if isinstance(res, dict) else None
-        if got != catalog:
-            raise Failure("version-drift", f"installed {got}, catalog {catalog}")
-        state = "upgraded"
-    check_mcp(codex)
-    return state, installed, catalog
+def lock(path):
+    f = open(path, "w")
+    try:
+        fcntl.flock(f, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    except OSError:
+        f.close()
+        raise Failure("locked", "another swarm2 upgrade run is in progress")
+    return f
 
 
 def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__,
                                  formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--codex", default="codex", help="Codex CLI executable")
-    ap.add_argument("--marketplace", default=DEFAULT_MARKETPLACE)
-    ap.add_argument("--source-url", default=SOURCE_URL,
-                    help="expected plugin source URL ('' to skip URL check)")
     ap.add_argument("--timeout", type=float, default=300)
+    ap.add_argument("--lock-file", default=os.path.join(
+        tempfile.gettempdir(), f"swarm2-codex-upgrade-{os.getuid()}.lock"))
     a = ap.parse_args(argv)
-    result = {"plugin": PLUGIN, "marketplace": a.marketplace}
+    result = {"plugin": PLUGIN, "marketplace": MARKETPLACE, "mcp_runtime": "UNVERIFIED"}
     try:
-        state, installed, catalog = upgrade(Codex(a.codex, a.timeout), a.marketplace,
-                                            a.source_url)
-        result.update(state=state, ready=True, previous=installed, version=catalog)
+        with lock(a.lock_file):
+            state, previous, version = upgrade(Codex(a.codex, a.timeout))
+        result.update(state=state, previous=previous, version=version,
+                      detail=f"verified installed version {version}",
+                      next_step="MCP runtime readiness is UNVERIFIED: in Codex, call a "
+                                "Swarm2 read tool; if it asks for sign-in, run `codex mcp "
+                                "login <server>` with the server name shown by `codex mcp list`")
     except Failure as f:
         state = f.state
-        result.update(state=state, ready=False, detail=f.detail)
+        result.update(state=state, detail=f.detail)
     print(json.dumps(result, sort_keys=True))
     return EXIT[state]
 
