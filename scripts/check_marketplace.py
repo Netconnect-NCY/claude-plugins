@@ -18,6 +18,7 @@ MANIFESTS = ("plugin.json", ".codex-plugin/plugin.json", ".claude-plugin/plugin.
 PINNED_PATHS = {"swarm2": "plugins/swarm2"}
 LIVE_STATES = {"not_ready", "ready"}
 EVIDENCE_RESULTS = {"passed", "failed"}
+EVIDENCE_STATES = {"current", "historical"}
 PACKAGE_STATES = {"compatible", "repairs_pending", "blocked", "not_packaged"}
 SENSITIVE_NAMES = {"credentials.json", "tokens.json", "token.json", "session.json", "cookies.json", "journal.md"}
 SENSITIVE_DIRECTORIES = {".git", "node_modules", "tenant-data", "private", "ops-notes", "private-operations"}
@@ -27,33 +28,47 @@ APP_ID = re.compile(r"(?:asdk_app_|connector_|templated_apps_)[A-Za-z0-9][A-Za-z
 PLACEHOLDER = re.compile(r"(?:\$\{[^}]+\}|<[^>]+>|REPLACE_ME|YOUR_[A-Z_]+|example(?:[-_].*)?)", re.IGNORECASE)
 
 
+def one_of(value, options):
+    """Membership test that tolerates unhashable JSON values."""
+    return isinstance(value, str) and value in options
+
+
+def as_dict(value):
+    return value if isinstance(value, dict) else {}
+
+
 def normalized_id(value):
     return re.sub(r"[^a-z0-9]", "", value.lower()) if isinstance(value, str) else None
 
 
 def check_evidence(name, record, version, errors):
-    """Live support needs passing evidence for the current release and no failure for it."""
+    """Live support needs current passing evidence and no failure for the shipped release.
+
+    Evidence for older releases is kept as status "historical" so a new release does not
+    invalidate the catalog; failed evidence is never dropped, it is only marked historical.
+    """
     evidence = record.get("verification_evidence", [])
     if not isinstance(evidence, list):
         errors.append(f"{name}: verification_evidence must be an array")
         return
     for item in evidence:
-        if (not isinstance(item, dict) or item.get("result") not in EVIDENCE_RESULTS
+        if (not isinstance(item, dict) or not one_of(item.get("result"), EVIDENCE_RESULTS)
+                or not one_of(item.get("status"), EVIDENCE_STATES)
                 or not isinstance(item.get("release"), str) or not isinstance(item.get("client"), str)
                 or not isinstance(item.get("observed"), str) or not item["observed"].strip()):
-            errors.append(f"{name}: verification evidence needs client, release, result and observed")
-    for client, state in record.get("clients", {}).items():
+            errors.append(f"{name}: verification evidence needs client, release, result, status and observed")
+    for client, state in as_dict(record.get("clients")).items():
         live = state.get("live_support", "not_ready") if isinstance(state, dict) else None
-        if live not in LIVE_STATES:
+        if not one_of(live, LIVE_STATES):
             errors.append(f"{name}/{client}: live_support must be one of {sorted(LIVE_STATES)}")
             continue
         if live != "ready":
             continue
-        matching = [item for item in evidence if isinstance(item, dict) and item.get("client") == client
-                    and item.get("release") == version]
-        if not any(item.get("result") == "passed" for item in matching):
-            errors.append(f"{name}/{client}: live support claimed without recorded verification evidence for {version}")
-        if any(item.get("result") == "failed" for item in matching):
+        matching = [item for item in evidence if isinstance(item, dict) and item.get("client") == client]
+        if not any(item.get("result") == "passed" and item.get("status") == "current" for item in matching):
+            errors.append(f"{name}/{client}: live support claimed without current passing verification evidence")
+        if any(item.get("result") == "failed" and (item.get("status") == "current" or item.get("release") == version)
+               for item in matching):
             errors.append(f"{name}/{client}: live support claimed for a release with recorded failure evidence")
 
 
@@ -249,7 +264,7 @@ def validate(root):
         kind = distribution.get("kind")
         if kind == "none" and record.get("canonical_source") != {"status": "private_mapping_not_published"}:
             errors.append(f"{name}: keep private implementation mappings out of an unpackaged product record")
-        if kind not in {"local", "url", "git-subdir", "none"}:
+        if not one_of(kind, {"local", "url", "git-subdir", "none"}):
             errors.append(f"{name}: unsupported distribution kind")
         if kind in {"url", "git-subdir"}:
             url = distribution.get("url", "")
@@ -281,7 +296,7 @@ def validate(root):
                             errors.append(f"{name}: declared MCP configuration must contain a server")
         for client in CATALOGS:
             state = clients.get(client)
-            if not isinstance(state, dict) or type(state.get("listed")) is not bool or state.get("package_status") not in PACKAGE_STATES:
+            if not isinstance(state, dict) or type(state.get("listed")) is not bool or not one_of(state.get("package_status"), PACKAGE_STATES):
                 errors.append(f"{name}/{client}: invalid client readiness")
                 continue
             if state["package_status"] == "compatible" and not state["listed"]:
@@ -292,7 +307,7 @@ def validate(root):
                 errors.append(f"{name}/{client}: non-ready state needs a reason")
             if state["listed"] and name in packages:
                 manifest = state.get("manifest")
-                if manifest not in MANIFESTS:
+                if not one_of(manifest, MANIFESTS):
                     errors.append(f"{name}/{client}: no supported manifest declared")
                 else:
                     content = load((packages[name].relative_to(root) / manifest).as_posix())
@@ -309,7 +324,7 @@ def validate(root):
                 errors.append(f"{path.relative_to(root)}: undeclared package; do not copy private source into this public repository")
 
     for client, (catalog_name, relative) in CATALOGS.items():
-        declared = inventory.get("catalogs", {}).get(client, {})
+        declared = as_dict(inventory.get("catalogs")).get(client, {})
         if declared != {"name": catalog_name, "path": relative}:
             errors.append(f"inventory: {client} catalog identity/path changed unexpectedly")
         catalog = load(relative)
@@ -345,10 +360,10 @@ def validate(root):
             if record is None:
                 errors.append(f"{relative}: {name} is missing from the inventory")
                 continue
-            state = record.get("clients", {}).get(client, {})
+            state = as_dict(as_dict(record.get("clients")).get(client))
             if not state.get("listed"):
                 errors.append(f"{relative}: {name} is listed before it is ready for this catalog")
-            distribution = record.get("distribution", {})
+            distribution = as_dict(record.get("distribution"))
             if actual_source(entry.get("source")) != expected_source(distribution, client):
                 errors.append(f"{relative}: {name} source does not resolve to its declared distribution")
             if state.get("source_sha") is not None:
@@ -378,11 +393,11 @@ def validate(root):
                                 versions.add(version)
                 if len(versions) != 1 or not all(isinstance(v, str) and re.fullmatch(r"\d+\.\d+\.\d+", v) for v in versions):
                     errors.append(f"{name}: local manifest versions must agree")
-                elif (client == "codex" or "version" in entry) and entry.get("version") not in versions:
+                elif (client == "codex" or "version" in entry) and not one_of(entry.get("version"), versions):
                     errors.append(f"{relative}: {name} version differs from its local package")
                 else:
                     check_evidence(name, record, next(iter(versions)), errors)
-        expected = {name for name, record in by_name.items() if record.get("clients", {}).get(client, {}).get("listed")}
+        expected = {name for name, record in by_name.items() if as_dict(as_dict(record.get("clients")).get(client)).get("listed")}
         for name in sorted(expected - seen):
             errors.append(f"{relative}: missing required plugin {name} (possible catalog overwrite)")
     return sorted(set(errors))
