@@ -119,15 +119,20 @@ error with account details and tokens removed. [Marketplace issue tracker](https
 
 Install the official `swarm2` package, sign in with your own NetConnect
 account, then run the [first check](#check-the-connection). Details are in the
-[Swarm2 setup guide](plugins/swarm2/README.md).
+[Swarm2 setup guide](plugins/swarm2/README.md). The official plugin source is
+[Netconnect-NCY/swarm2-plugin](https://github.com/Netconnect-NCY/swarm2-plugin).
 
-**How updates reach you.** The `plugins/swarm2` package here is synced from
-its source repository, usually daily. A sync changes this GitHub catalog only.
-Your client keeps its installed copy until you refresh the marketplace *and*
-update the package, then reload so the tool list is refreshed.
+**How updates reach you.** The source publishes `plugins/swarm2` here when
+relevant changes land on its `main` branch, not on a fixed schedule. A publish
+changes this GitHub catalog only. Your client keeps its installed copy until you
+refresh the marketplace *and* update the package, then reload. Where a ChatGPT
+workspace enables GitHub sync, the workspace copy syncs daily; existing
+standalone or private ChatGPT copies do not inherit that sync and must be
+updated by their owner.
 
 **Claude Code.** Install with `/plugin marketplace add Netconnect-NCY/claude-plugins`
-and `/plugin install swarm2@netconnect`, then sign in through `/mcp`.
+and `/plugin install swarm2@netconnect`, then sign in through `/mcp` using the
+server name `/mcp` lists for the plugin.
 Auto-update is off by default for this marketplace. You can turn it on under `/plugin` →
 **Marketplaces** → `netconnect`. To update now, run
 `/plugin marketplace update netconnect`, then `claude plugin update swarm2@netconnect`,
@@ -137,11 +142,23 @@ and reload.
 `codex plugin marketplace add Netconnect-NCY/claude-plugins` and
 `codex plugin add swarm2@netconnect-claude-plugins`, or use the
 [desktop link](codex://plugins/install/swarm2?marketplace=netconnect-claude-plugins).
-Then sign in with `codex mcp login swarm2`. Running `codex plugin marketplace upgrade netconnect-claude-plugins`
+Then find the server name in `codex mcp list` and run `codex mcp login <server-name>`
+with that exact name. Running `codex plugin marketplace upgrade netconnect-claude-plugins`
 refreshes the Git marketplace snapshot only. It does not update the installed
-package, so reinstall the plugin afterwards. The opt-in helper
-`scripts/swarm2_codex_upgrade.py` documents its steps in its `--help` output.
-To verify, check that `swarm2` appears in `codex mcp list`.
+package, so reinstall the plugin afterwards.
+
+*Opt-in unattended upgrade (Codex CLI).* Clone this repository, then run:
+
+```bash
+python3 scripts/swarm2_codex_upgrade.py --codex "$(command -v codex)" >> swarm2-upgrade.log 2>&1; echo "exit $?"
+```
+
+It runs once, prints a JSON result, and exits non-zero on any failure (see
+`--help` for exit codes); keep the log and check the exit code. It never
+schedules itself; if you want it unattended, add the same command to your own
+cron or launchd job. Success only means the installed version was verified. It
+does not prove the MCP runtime is ready: after an upgrade, sign in if needed and
+run the [first check](#check-the-connection) as a real read in your client.
 **Known issue:** release 0.6.280 does not work in Codex CLI 0.172.0 or Codex
 desktop 0.174.0-alpha.17. The plugin shows its skill but no MCP server, because
 its `mcp.json` uses an `extensions` key that Codex rejects. Codex live support
@@ -156,11 +173,13 @@ marketplace once, as described in [ChatGPT web](#chatgpt-web) and
 with their own account.
 
 **Antigravity and other MCP clients.** The package includes an Antigravity
-manifest. Follow the [Antigravity steps](plugins/swarm2/README.md#antigravity).
-This repository does not publish a separate setup for generic MCP clients.
+manifest. Follow the [Antigravity steps](plugins/swarm2/README.md#antigravity-app-agy-cli-ide).
+Generic MCP clients without plugin support can add the Swarm2 MCP server
+directly (see the [Swarm2 setup guide](plugins/swarm2/README.md)), then sign in
+using the server name the client discovers.
 
-**Recovery and duplicates.** Use the official plugin as your default. Avoid
-adding a parallel manual connection. If you used a private or hand-made Swarm2
+**Recovery and duplicates.** Use the official plugin as your default. Do not
+register the server directly in a client that already has the plugin. If you used a private or hand-made Swarm2
 connection before, keep it until the official plugin passes the first check. Then remove the old connection so the tools are not duplicated.
 
 ## Codex CLI connection help
@@ -182,7 +201,7 @@ client_id = "swarm2-mcp"
 callback_port = 33418
 ```
 
-Run `codex mcp login swarm2` and complete the browser prompt. This
+Run `codex mcp login swarm2` (the name you configured) and complete the browser prompt. This
 configuration reached the OAuth authorization URL in the clean-profile check.
 Project-specific client requirements are described in the
 [Swarm2 client guide](plugins/swarm2/README.md#codex--openai).
