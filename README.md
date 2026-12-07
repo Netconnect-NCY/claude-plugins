@@ -7,7 +7,7 @@ account. If you already have a working connection to that service, reuse it.
 | --- | --- | --- |
 | Get help picking and connecting services | [NetConnect Setup](plugins/netconnect/README.md) (`netconnect`) | The guide opens in your AI client. It has no service sign-in of its own. |
 | Find tickets, projects and reports | [Sunday](plugins/sunday/README.md) (`sunday`) | A Sunday account with access to your work. |
-| Work with coding projects | [Swarm2](plugins/swarm2/README.md) (`swarm2`) | A Swarm2 account and access to your project. |
+| Work with coding projects | [Swarm2](plugins/swarm2/README.md) (`swarm2`). [Quick start below](#swarm2-quick-start) | A Swarm2 account and access to your project. |
 | Use the Fleet connection | [SSH-Fleet Connect](plugins/ssh-fleet-connect/README.md) (`ssh-fleet-connect`) | A Fleet role. The package source is public. |
 | Use Fleet with engineering skills and Claude hooks | [SSH-Fleet](https://github.com/Netconnect-NCY/ssh-fleet-plugin) (`ssh-fleet`) | GitHub read access to the private package and a Fleet role. Choose one Fleet package per client. |
 | Follow project delivery checkpoints | [Golden Path](https://github.com/Netconnect-NCY/golden-path) (`golden-path`) | GitHub read access to the private package. It has no bundled service sign-in. |
@@ -37,9 +37,8 @@ claude plugin install netconnect --marketplace Netconnect-NCY/claude-plugins
 ```
 
 Reload when prompted. Run `/netconnect:setup` for guided setup, or open `/mcp`,
-choose your service and complete its browser sign-in. Swarm2's Claude Code
-package has a default production URL and an optional pane token. Follow the
-[Swarm2 setup guide](plugins/swarm2/README.md) for its configuration prompts.
+choose your service and complete its browser sign-in. For Swarm2, follow the
+[Swarm2 quick start](#swarm2-quick-start).
 [Claude Code plugin installation](https://code.claude.com/docs/en/plugins/install)
 
 ### Codex CLI
@@ -56,8 +55,9 @@ Open a fresh session and ask **“Help me connect the NetConnect services I need
 For MCP packages, check `codex mcp list`. If your service is listed and needs
 OAuth, run `codex mcp login <server-name>` using the listed name.
 
-If Sunday or Swarm2 is missing from `codex mcp list`, see
-[Codex CLI connection help](#codex-cli-connection-help).
+If Sunday is missing from `codex mcp list`, see
+[Codex CLI connection help](#codex-cli-connection-help). For Swarm2, see the
+[Swarm2 quick start](#swarm2-quick-start).
 
 ### ChatGPT / Codex desktop
 
@@ -92,6 +92,62 @@ Use the marketplace or connector controls available in your client.
 [SSH-Fleet Connect for Cowork](plugins/ssh-fleet-connect/README.md#install-in-claude-desktop) ·
 [Sunday remote connector](plugins/sunday/README.md#claude-desktop)
 
+## Swarm2 quick start
+
+Use one Swarm2 entry per client catalog. The source repository
+`Netconnect-NCY/swarm2-mcp` publishes relevant `main` changes to this public
+`Netconnect-NCY/claude-plugins` catalog. If you already have a working Swarm2
+connection, keep it until the official entry is verified, then disable duplicates.
+
+**Claude Code.** Run these inside Claude Code. The last command opens `/mcp`,
+where you sign in with NetConnect.
+
+```text
+/plugin marketplace add Netconnect-NCY/claude-plugins
+/plugin install swarm2@netconnect
+/reload-plugins
+/mcp
+```
+
+For automatic updates, enable auto-update for this third-party marketplace in
+**/plugin → Marketplaces**.
+
+**Codex CLI and desktop.** Run these in your terminal and complete the browser
+sign-in. On desktop, use the
+[Swarm2 install link](codex://plugins/install/swarm2?marketplace=netconnect-claude-plugins).
+
+```bash
+codex plugin marketplace add Netconnect-NCY/claude-plugins
+codex plugin add swarm2@netconnect-claude-plugins
+codex mcp list
+codex mcp login swarm2
+```
+
+In testing, native Codex app-server startup upgraded both the catalog and the
+installed plugin from official 0.6.264 to 0.6.280 in six isolated real GitHub
+profiles. This covered CLI 0.172.0, desktop 0.174.0-alpha.17 and daemon 0.174.0
+with no config edit or scheduler. Listing plugins alone did not trigger the
+update. To update by hand, run `codex plugin marketplace upgrade netconnect-claude-plugins`,
+which updates all installed packages from that marketplace. Then check the
+version and open a fresh chat. Release 0.6.280 did not load the MCP server on
+CLI or desktop because Codex rejected its extensions. Later releases need their
+own check.
+
+**ChatGPT workspace.** Where enabled, GitHub sync runs daily. **Sync now** is a
+separate step from refreshing tools and from signing in. Desktop-only imports
+need the desktop app. Personal uploads need separate official cloud release
+updates. On the web, use a supported web-compatible package or a connected app
+with its own OAuth.
+
+**Antigravity.** Run `agy plugin install https://github.com/Netconnect-NCY/swarm2-plugin`,
+then sign in. Other remote MCP clients can connect to
+`https://swarm2-mcp.netconnect.ro/mcp` with the public OAuth client `swarm2-mcp`
+where the client supports it.
+
+**Verify.** In a fresh chat, ask Swarm2 to run `swarm_capabilities` and
+`swarm_projects`. More client details are in the
+[Swarm2 package guide](plugins/swarm2/README.md).
+
 ## Check the connection
 
 Start a fresh chat with the plugin enabled and try one small read.
@@ -118,26 +174,11 @@ error with account details and tokens removed. [Marketplace issue tracker](https
 ## Codex CLI connection help
 
 On Codex CLI 0.172.0, all six packages installed in a clean profile with the
-required GitHub access. Fleet appeared in `codex mcp list`. Sunday and Swarm2
-were absent from that list.
+required GitHub access. Fleet appeared in `codex mcp list`. Sunday was absent
+from that list.
 
-**Swarm2.** If the server is absent and you have no existing Swarm2 connection,
-you can keep the marketplace package for its skill and add these entries to
-your Codex user `config.toml`.
-
-```toml
-[mcp_servers.swarm2]
-url = "https://swarm2-mcp.netconnect.ro/mcp"
-
-[mcp_servers.swarm2.oauth]
-client_id = "swarm2-mcp"
-callback_port = 33418
-```
-
-Run `codex mcp login swarm2` and complete the browser prompt. This
-configuration reached the OAuth authorization URL in the clean-profile check.
-Project-specific client requirements are described in the
-[Swarm2 client guide](plugins/swarm2/README.md#codex--openai).
+**Swarm2.** Follow the [Swarm2 quick start](#swarm2-quick-start) for install,
+sign-in and update steps.
 
 **Sunday.** A direct Codex CLI login returned an OAuth issuer mismatch during
 discovery. Use your existing Sunday connection, Claude Code, or the
