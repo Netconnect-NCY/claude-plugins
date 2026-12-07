@@ -7,7 +7,7 @@ account. If you already have a working connection to that service, reuse it.
 | --- | --- | --- |
 | Get help picking and connecting services | [NetConnect Setup](plugins/netconnect/README.md) (`netconnect`) | The guide opens in your AI client. It has no service sign-in of its own. |
 | Find tickets, projects and reports | [Sunday](plugins/sunday/README.md) (`sunday`) | A Sunday account with access to your work. |
-| Work with coding projects | [Swarm2](plugins/swarm2/README.md) (`swarm2`) | A Swarm2 account and access to your project. |
+| Work with coding projects | [Swarm2](#swarm2-quick-start) (`swarm2`) · [package guide](plugins/swarm2/README.md) | A Swarm2 account and access to your project. |
 | Use the Fleet connection | [SSH-Fleet Connect](plugins/ssh-fleet-connect/README.md) (`ssh-fleet-connect`) | A Fleet role. The package source is public. |
 | Use Fleet with engineering skills and Claude hooks | [SSH-Fleet](https://github.com/Netconnect-NCY/ssh-fleet-plugin) (`ssh-fleet`) | GitHub read access to the private package and a Fleet role. Choose one Fleet package per client. |
 | Follow project delivery checkpoints | [Golden Path](https://github.com/Netconnect-NCY/golden-path) (`golden-path`) | GitHub read access to the private package. It has no bundled service sign-in. |
@@ -150,7 +150,7 @@ or from **Plugins**, sign in with your own account, then run the authenticated
 read. Update with the same marketplace upgrade, verify the installed version and
 open a fresh chat; see the 0.6.280 known issue above. Where an admin enabled
 workspace GitHub import of `https://github.com/Netconnect-NCY/claude-plugins`
-(`main`), it syncs daily and admins can use **Sync now**. That catalog sync is
+(`main`), catalog updates reach the workspace through that import. That catalog sync is
 separate from tool refresh (a fresh chat after updating) and from sign-in (each
 user signs in with their own account). **Desktop only** entries need the desktop
 app. Standalone personal uploads do not follow the catalog; update them per release.
@@ -164,7 +164,8 @@ the authenticated read. Otherwise ask your workspace admin.
 [Custom MCP connections](https://help.openai.com/en/articles/12584461-connecting-custom-mcp-servers-in-chatgpt)
 
 **Antigravity.** Install, check it is listed, sign in with your own account, then
-run the authenticated read. The mirror is generated from the canonical source;
+run the authenticated read; sign-in may be refused until Antigravity's OAuth
+callbacks are registered. The mirror is generated from the canonical source;
 check what is installed with `agy plugin list`. [Details](plugins/swarm2/README.md#antigravity)
 
 ```bash
@@ -204,7 +205,7 @@ error with account details and tokens removed. [Marketplace issue tracker](https
 
 On Codex CLI 0.172.0, all six packages installed in a clean profile with the
 required GitHub access. Fleet appeared in `codex mcp list`. Sunday and Swarm2
-were absent from that list. For Swarm2, see the version-specific known issue in
+0.6.280 were absent from that list. For Swarm2, see the version-specific known issue in
 the [Swarm2 quick start](#swarm2-quick-start) and the
 [package's Codex notes](plugins/swarm2/README.md#codex--openai).
 

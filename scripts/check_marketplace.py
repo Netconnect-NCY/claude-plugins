@@ -274,7 +274,7 @@ def validate(root):
             if evidence is not None:
                 if not isinstance(evidence, str) or not re.fullmatch(r"\d+\.\d+\.\d+", evidence):
                     errors.append(f"{name}/{client}: evidence_release must be a release version")
-                elif state["package_status"] == "compatible" and versions != {evidence}:
+                elif state["package_status"] == "compatible" and name in packages and versions != {evidence}:
                     errors.append(f"{name}/{client}: compatible status needs evidence for the current package release")
         if not isinstance(record.get("live_checks"), dict) or not isinstance(record.get("cloud"), dict):
             errors.append(f"{name}: keep live checks and cloud availability explicit")

@@ -290,6 +290,17 @@ class MarketplaceTests(unittest.TestCase):
                          lambda d: self.swarm2_codex_state(d).update(evidence_release="latest"))
         self.assert_invalid("swarm2/codex: evidence_release must be a release version")
 
+    def test_swarm2_manifest_list_with_non_strings_is_rejected(self):
+        self.change_json("catalog/plugin-readiness.json",
+                         lambda d: self.swarm2_codex_state(d).update(manifest=["plugin.json", {"path": "plugin.json"}]))
+        self.assert_invalid("swarm2/codex: no supported manifest declared")
+
+    def test_evidence_release_on_external_compatible_package_is_accepted(self):
+        self.change_json("catalog/plugin-readiness.json",
+                         lambda d: next(p for p in d["plugins"] if p["name"] == "ssh-fleet")["clients"]["codex"]
+                         .update(evidence_release="1.0.0"))
+        self.assertEqual(CHECK.validate(self.root), [])
+
 
 if __name__ == "__main__":
     unittest.main()
