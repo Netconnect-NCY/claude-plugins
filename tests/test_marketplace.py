@@ -12,6 +12,7 @@ ROOT = Path(__file__).resolve().parents[1]
 SPEC = importlib.util.spec_from_file_location("check_marketplace", ROOT / "scripts/check_marketplace.py")
 CHECK = importlib.util.module_from_spec(SPEC)
 SPEC.loader.exec_module(CHECK)
+SWARM = "plugins/swarm2"
 
 
 class MarketplaceTests(unittest.TestCase):
@@ -104,12 +105,105 @@ class MarketplaceTests(unittest.TestCase):
                          lambda d: next(p for p in d["plugins"] if p["name"] == "sunday").update(version="0.0.1"))
         self.assert_invalid("sunday version differs")
 
-    def test_generated_swarm_version_can_advance_without_inventory_edits(self):
-        for name in ("plugin.json", ".claude-plugin/plugin.json"):
-            self.change_json("plugins/swarm2/" + name, lambda d: d.update(version="0.6.999"))
+    def next_swarm_version(self):
+        current = json.loads((self.root / SWARM / ".claude-plugin/plugin.json").read_text())["version"]
+        major, minor, patch = current.split(".")
+        return f"{major}.{minor}.{int(patch) + 1}"
+
+    def set_swarm_catalog_version(self, version):
         self.change_json(".agents/plugins/marketplace.json",
-                         lambda d: next(p for p in d["plugins"] if p["name"] == "swarm2").update(version="0.6.999"))
+                         lambda d: next(p for p in d["plugins"] if p["name"] == "swarm2").update(version=version))
+
+    def make_native(self, version):
+        # The next generated release ships only the native Codex manifest beside the Claude one.
+        package = self.root / SWARM
+        for name in ("plugin.json", "mcp.json"):
+            (package / name).unlink(missing_ok=True)
+        (package / ".codex-plugin").mkdir(exist_ok=True)
+        (package / ".codex-plugin/plugin.json").write_text((package / ".claude-plugin/plugin.json").read_text())
+        for name in (".codex-plugin/plugin.json", ".claude-plugin/plugin.json"):
+            self.change_json(f"{SWARM}/{name}", lambda d: d.update(version=version))
+        self.set_swarm_catalog_version(version)
+
+    def make_portable(self, version):
+        package = self.root / SWARM
+        shutil.rmtree(package / ".codex-plugin", ignore_errors=True)
+        if not (package / "plugin.json").exists():
+            (package / "plugin.json").write_text((package / ".claude-plugin/plugin.json").read_text())
+        for name in ("plugin.json", ".claude-plugin/plugin.json"):
+            self.change_json(f"{SWARM}/{name}", lambda d: d.update(version=version))
+        self.set_swarm_catalog_version(version)
+
+    def make_mixed(self, version):
+        # Both alternatives declared by the inventory ship together.
+        self.make_portable(version)
+        package = self.root / SWARM
+        (package / ".codex-plugin").mkdir()
+        (package / ".codex-plugin/plugin.json").write_text((package / "plugin.json").read_text())
+
+    def test_generated_swarm_version_can_advance_without_inventory_edits(self):
+        version = self.next_swarm_version()
+        for name in ("plugin.json", ".codex-plugin/plugin.json", ".claude-plugin/plugin.json"):
+            if (self.root / SWARM / name).is_file():
+                self.change_json(f"{SWARM}/{name}", lambda d: d.update(version=version))
+        self.set_swarm_catalog_version(version)
         self.assertEqual(CHECK.validate(self.root), [])
+
+    def test_native_only_swarm_release_validates_without_inventory_edits(self):
+        self.make_native(self.next_swarm_version())
+        self.assertEqual(CHECK.validate(self.root), [])
+
+    def test_portable_only_swarm_release_validates_without_inventory_edits(self):
+        self.make_portable(self.next_swarm_version())
+        self.assertEqual(CHECK.validate(self.root), [])
+
+    def test_native_swarm_release_without_a_codex_manifest_is_rejected(self):
+        self.make_native(self.next_swarm_version())
+        (self.root / SWARM / ".codex-plugin/plugin.json").unlink()
+        self.assert_invalid("swarm2/codex: declared manifest is missing")
+
+    def test_native_swarm_manifest_name_must_match_inventory(self):
+        self.make_native(self.next_swarm_version())
+        self.change_json(f"{SWARM}/.codex-plugin/plugin.json", lambda d: d.update(name="swarm3"))
+        self.assert_invalid("swarm2/codex: manifest name disagrees with inventory")
+
+    def test_native_swarm_manifest_version_must_match_claude_manifest(self):
+        self.make_native(self.next_swarm_version())
+        self.change_json(f"{SWARM}/.codex-plugin/plugin.json", lambda d: d.update(version="0.0.1"))
+        self.assert_invalid("swarm2: local manifest versions must agree")
+
+    def test_malformed_native_swarm_manifest_is_rejected_without_raising(self):
+        self.make_native(self.next_swarm_version())
+        for content in ("{not json", "[]", "null", '{"name": 7, "version": 7}'):
+            with self.subTest(content=content):
+                (self.root / SWARM / ".codex-plugin/plugin.json").write_text(content)
+                self.assertNotEqual(CHECK.validate(self.root), [])
+
+    def test_null_swarm_manifest_is_rejected_in_either_layout(self):
+        for make, name in ((self.make_native, ".codex-plugin/plugin.json"), (self.make_portable, "plugin.json")):
+            with self.subTest(manifest=name):
+                make(self.next_swarm_version())
+                (self.root / SWARM / name).write_text("null")
+                self.assert_invalid(f"{SWARM}/{name}: package manifest must be an object")
+
+    def test_mixed_swarm_layout_validates_when_both_manifests_agree(self):
+        self.make_mixed(self.next_swarm_version())
+        self.assertEqual(CHECK.validate(self.root), [])
+
+    def test_every_present_swarm_manifest_must_match_inventory_name(self):
+        for name in ("plugin.json", ".codex-plugin/plugin.json"):
+            with self.subTest(manifest=name):
+                self.make_mixed(self.next_swarm_version())
+                self.change_json(f"{SWARM}/{name}", lambda d: d.update(name="swarm3"))
+                self.assert_invalid("swarm2/codex: manifest name disagrees with inventory")
+                self.change_json(f"{SWARM}/{name}", lambda d: d.update(name="swarm2"))
+
+    def test_unsupported_manifest_declarations_are_rejected(self):
+        for declared in ({"path": "plugin.json"}, ["evil.json"], [], 7, ["plugin.json", "plugin.json"], [["plugin.json"]]):
+            with self.subTest(declared=declared):
+                self.change_json("catalog/plugin-readiness.json", lambda d: next(
+                    p for p in d["plugins"] if p["name"] == "swarm2")["clients"]["codex"].update(manifest=declared))
+                self.assert_invalid("swarm2/codex: no supported manifest declared")
 
     def test_private_source_requires_explicit_github_access(self):
         self.change_json("catalog/plugin-readiness.json",
