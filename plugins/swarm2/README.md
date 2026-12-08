@@ -152,7 +152,17 @@ The pane polls `GET <baseUrl>/me/control` with `Authorization: Bearer <statusTok
   billing or costs. Nothing is drawn when no repository has an unfinished run, nor from a server without the `queue` field; a
   malformed queue is ignored.
 - **OTHERS:** other visible activity.
-- **DELIVERY:** active and recent deployments (repo, target, phase/status, pipeline link, reason).
+- **DELIVERY (0.6.2):** active and recent deployments, newest first, at most 10 rows and a `+N more` line. The heading is a
+  one-line summary: `DELIVERY · 24 h: 10 live · 2 skipped · 0 failed · median merge→live 4m · main ahead of prod: 1 (#850)`
+  (`prod = main` when nothing merged since the live revision; the median and the main-ahead part only when the server sends what
+  they need). Each row starts with the local time (`12-07 20:37` when not today), the PR and a short title:
+  `✓ 00:45 #849 Finish NCI deployment observability · merged 00:37 → live 8m · direct` — how the change reached main (`direct`,
+  `train (1 change)` or `human merge`) and the other merges this deploy carried (`· +2 carried (#846, #787)`). A skipped deploy is
+  dim (`• 13:24 #827 … · skipped: no API changes`), a failed one red with its reason in plain words (`replaced by a newer deploy
+  (its code went live at 00:30)` when a later deploy shipped its code), a running one shows its phase and elapsed time. The
+  repository is named once above the rows when they all share it, else (short) on each row; a target other than prod is named.
+  The title is the run goal's first line, shown only to the run's readers and left out when it looks like a credential. An older
+  server without these feed fields keeps the old row: `✓ owner/repo → prod 00:45`.
 - **CAPACITY:** reported usage and capacity; `CI 2 waiting for pod slots · 1 running` counts the organisation's verifier CI jobs
   (`capacity.ci_queue`) when there are any. `deploys: 1 running · 2 awaiting approval · 1 queued` counts the unsettled deployments of your
   projects (`capacity.deploys`).

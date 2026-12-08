@@ -237,6 +237,20 @@ export type Deployment = {
   /** The run that requested it; the status feed sends it, the control feed does not. */
   run_id?: string | null
   updated_at: string
+  /** DELIVERY (optional; absent on older servers or without a value): the shipped change's PR and title, how it reached the
+   * default branch, its times, what else it carried, a skip/failure reason in plain words, and (newest live row of a target only)
+   * how many merges main is ahead of it */
+  pr_number?: number
+  title?: string
+  via?: 'train' | 'direct' | 'human'
+  train_members?: number
+  merged_at?: string
+  started_at?: string
+  finished_at?: string
+  carried?: { count: number; pr_numbers: number[] }
+  reason_text?: string
+  replaced_live_at?: string
+  main_ahead?: { count: number; pr_numbers: number[] }
 }
 
 export type Message = {

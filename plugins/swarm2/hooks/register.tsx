@@ -29,6 +29,7 @@ import { autopilotRowLabel, autopilotStatusPart } from './autopilot'
 import { parseRouting, routingLine } from './routing'
 import { ciLine, ciQueueText, delivering, parseCi, parseTrain } from './ci'
 import { ciGithubJobText, ciGithubText, ciHeaderText, ciJobResourcesText, ciJobText, ciResourcesText, ciStatsText, parseCiOverview } from './ci-overview'
+import { deliverySection } from './delivery'
 import { deploySummaryText, inFlight, lifecycleLine, parseDeploy, parseLifecycle, releaseLines } from './lifecycle'
 import { isDefaultSetting, parseSettings, settingLine, settingsStatusParts } from './settings'
 import type {
@@ -36,12 +37,12 @@ import type {
   Message, ProjectRow, QueueEntry, Run, UsageWindow, WaitingForPaths,
 } from '../types'
 import {
-  accountKey, accountToastFor, attentionToasts, visibleAttention, outdatedLatest, deploymentKey, deploymentPhase, deploymentToastFor, observationLabel, messageToasts, oneLine, runKey,
+  accountKey, accountToastFor, attentionToasts, visibleAttention, outdatedLatest, deploymentKey, deploymentPhase, deploymentToastFor, messageToasts, oneLine, runKey,
   TERMINAL, toastFor,
 } from './toasts'
 
 /** Keep equal to .claude-plugin/plugin.json `version` (a test checks it); shown in the pane's footer. */
-export const PLUGIN_VERSION = '0.6.280'
+export const PLUGIN_VERSION = '0.6.304'
 
 /** PROD for the production host; custom servers show their configured host. */
 export function environmentLabel(base: string): { name: string; host: string } {
@@ -817,6 +818,7 @@ export const register: Register = (on, options) => {
     const ciOv = f.source === 'control' ? parseCiOverview(f.ci_overview) : null
     const speedEmpty = !speed || (!speed.runs.length && !speed.aggregate?.stages.length && !speed.top_waits.length && !speed.slow_projects.length)
 
+    const delivery = f.deployments.length > 0 ? deliverySection(f.deployments, Date.now()) : null
     const heading = (title: string, extra?: string) => (
       <Text weight="bold" color="cyan">
         {title}
@@ -1132,21 +1134,16 @@ export const register: Register = (on, options) => {
           </Text>
         ))}
 
-        {f.deployments.length > 0 && <Text> </Text>}
-        {f.deployments.length > 0 && heading('DELIVERY')}
-        {f.deployments.slice(0, 6).map(d => (
-          <Text wrap="truncate-end">
-            <Text color={d.status === 'succeeded' ? 'green' : d.status === 'failed' ? 'red' : 'yellow'}>
-              {d.status === 'succeeded' ? '✓' : d.status === 'failed' ? '✗' : DEPLOY_DONE.has(d.status) ? '•' : spin}{' '}
-            </Text>
-            {d.repo} → {d.target}
-            <Text dimColor>
-              {' '}{d.source === 'external' ? `external · ${observationLabel(d)}` : d.status === 'succeeded' ? clock(d.updated_at) : deploymentPhase(d)}
-              {d.reason ? ` · ${oneLine(d.reason, 200)}` : ''}
-              {d.pipeline_url && !DEPLOY_DONE.has(d.status) ? ` · ${d.pipeline_url}` : ''}
-            </Text>
+        {delivery && <Text> </Text>}
+        {delivery && heading(delivery.summary)}
+        {delivery?.header && <Text dimColor wrap="truncate-end">{delivery.header}</Text>}
+        {delivery?.rows.map(d => (
+          <Text wrap="truncate-end" dimColor={d.dim}>
+            <Text color={d.color}>{d.mark ?? spin}{' '}</Text>
+            {d.dim ? d.text : <Text dimColor={d.color !== 'red'}>{d.text}</Text>}
           </Text>
         ))}
+        {delivery && delivery.more > 0 && <Text dimColor wrap="truncate-end">+{delivery.more} more</Text>}
 
         {ciOv && <Text> </Text>}
         {ciOv && (
