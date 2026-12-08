@@ -99,7 +99,8 @@ account in the browser, then verify. No separate direct MCP setup is needed for
 Claude Code or Codex. If an older Swarm2 connection is also configured, disable
 the duplicate once the official entry works.
 
-**Claude Code.** Run these inside Claude Code. `/mcp` opens the browser sign-in.
+**Claude Code.** Run these inside Claude Code. In `/mcp`, select Swarm2, then
+**Authenticate** to open the browser sign-in.
 
 ```text
 /plugin marketplace add Netconnect-NCY/claude-plugins
@@ -111,14 +112,17 @@ the duplicate once the official entry works.
 To receive updates, enable auto-update for this marketplace in
 **/plugin → Marketplaces**, then reload plugins after an update.
 
-**Codex CLI and desktop.** Run these in your terminal, then complete the browser
-sign-in. On desktop, you can use the
+**Codex CLI and desktop.** Run these in your terminal; `codex mcp login swarm2`
+opens the browser sign-in. On desktop, you can use the
 [Swarm2 install link](codex://plugins/install/swarm2?marketplace=netconnect-claude-plugins).
 
 ```bash
 codex plugin marketplace add Netconnect-NCY/claude-plugins
 codex plugin add swarm2@netconnect-claude-plugins
+codex mcp login swarm2
 ```
+
+If sign-in fails, run `codex mcp list` to confirm `swarm2` is listed.
 
 Native Codex startup refreshes the marketplace and the installed plugin. To
 update by hand, run `codex plugin marketplace upgrade netconnect-claude-plugins`,
