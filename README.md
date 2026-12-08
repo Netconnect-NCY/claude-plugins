@@ -84,6 +84,7 @@ with your own account. If it is missing, ask your workspace admin about
 availability. If it is marked **Desktop only**, use the desktop app or a cloud
 entry for the same service. Where custom MCP is enabled, follow your service's
 cloud connection guide. [Sunday web setup](plugins/sunday/README.md#chatgpt-web) ·
+[Swarm2 web setup](docs/swarm2-chatgpt-web.md) ·
 [Custom MCP connections](https://help.openai.com/en/articles/12584461-connecting-custom-mcp-servers-in-chatgpt)
 
 ### Claude Desktop / Cowork
@@ -132,6 +133,8 @@ which updates all installed plugins from this marketplace, then open a fresh cha
 release for each update and may be offered on desktop only. It is separate from
 workspace GitHub sync, web connection and tool refresh. In a workspace, GitHub
 sync, **Sync now**, tool refresh and sign-in are separate steps.
+[Swarm2 in ChatGPT web](docs/swarm2-chatgpt-web.md) covers the one-time custom
+MCP setup and an owner-side skill sync for a private App-backed plugin.
 
 **Antigravity.** Install the standalone package with
 `agy plugin install https://github.com/Netconnect-NCY/swarm2-plugin`. Sign-in
