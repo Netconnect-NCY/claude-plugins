@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.6.3
+
+- Merge train projects get their own lines under the project header instead of a summary appended to it (and cut off): mode and
+  parameters with the last batch, the batch in flight (members, CI shards or the pod-slot wait, merging/deploying), the waiting PRs
+  and when the next batch seals, holds, evictions in the last hour by reason, and today's totals. Lines wrap rather than truncate.
+  Reads the control feed's optional `train.detail`; an older server keeps the one-line summary on the header.
+
 ## 0.6.2
 
 - The pane's DELIVERY section reads as a delivery log: a one-line 24 h summary (live, skipped, failed, median merge→live, how far

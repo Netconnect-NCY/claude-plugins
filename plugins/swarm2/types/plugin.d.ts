@@ -207,7 +207,7 @@ export type ProjectRow = {
   /** the project's effective settings for this viewer, read-only, in a fixed order; absent on older servers (hooks/settings.ts) */
   settings?: SettingEntry[]
   /** merge train summary, only when the project's merge_mode is train; absent otherwise and on older servers */
-  train?: { line: string; waiting: number; held: boolean }
+  train?: { line: string; waiting: number; held: boolean; detail?: unknown }
 }
 
 /** One effective project setting (docs/contracts/control-feed.d.ts): value === default means the default is in effect. */

@@ -30,6 +30,7 @@ import { parseRouting, routingLine } from './routing'
 import { ciLine, ciQueueText, delivering, parseCi, parseTrain } from './ci'
 import { ciGithubJobText, ciGithubText, ciHeaderText, ciJobResourcesText, ciJobText, ciResourcesText, ciStatsText, parseCiOverview } from './ci-overview'
 import { deliverySection } from './delivery'
+import { trainLines } from './train-lines'
 import { deploySummaryText, inFlight, lifecycleLine, parseDeploy, parseLifecycle, releaseLines } from './lifecycle'
 import { isDefaultSetting, parseSettings, settingLine, settingsStatusParts } from './settings'
 import type {
@@ -42,7 +43,7 @@ import {
 } from './toasts'
 
 /** Keep equal to .claude-plugin/plugin.json `version` (a test checks it); shown in the pane's footer. */
-export const PLUGIN_VERSION = '0.6.314'
+export const PLUGIN_VERSION = '0.6.333'
 
 /** PROD for the production host; custom servers show their configured host. */
 export function environmentLabel(base: string): { name: string; host: string } {
@@ -988,8 +989,12 @@ export const register: Register = (on, options) => {
           <Text weight="semibold">{p.repo}</Text>
           <Text dimColor> {p.role} · {p.active_runs > 0 ? `${p.active_runs} running` : 'idle'}</Text>
           {autopilotRowLabel(p) && <Text color="yellow"> · {autopilotRowLabel(p)}</Text>}
-          {p.train?.line && <Text color={p.train.held ? 'red' : 'cyan'}> · {p.train.line}</Text>}
+          {p.train?.line && !trainLines(p.train.detail) && <Text color={p.train.held ? 'red' : 'cyan'}> · {p.train.line}</Text>}
         </Text>
+        {/* The merge train's own lines (docs/TRAIN.md "Pane"): wrapped, never cut off; an older server's one-line summary stays above. */}
+        {(trainLines(p.train?.detail) ?? []).map(l => (
+          <Text wrap="wrap" color={l.color} dimColor={l.dim}>{'    '}{l.text}</Text>
+        ))}
         {(p.members.length > 0 || p.more_members > 0 || (p.pending_invites ?? 0) > 0) && (
           <Text wrap="truncate-end">
             {'    '}
