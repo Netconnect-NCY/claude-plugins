@@ -105,98 +105,173 @@ class MarketplaceTests(unittest.TestCase):
                          lambda d: next(p for p in d["plugins"] if p["name"] == "sunday").update(version="0.0.1"))
         self.assert_invalid("sunday version differs")
 
-    def next_swarm_version(self):
-        current = json.loads((self.root / SWARM / ".claude-plugin/plugin.json").read_text())["version"]
-        major, minor, patch = current.split(".")
-        return f"{major}.{minor}.{int(patch) + 1}"
-
-    def set_swarm_catalog_version(self, version):
+    def release_swarm(self, version):
+        # A generated release bumps both package manifests and its native catalog entry, never the inventory.
+        for name in (".codex-plugin/plugin.json", ".claude-plugin/plugin.json"):
+            self.change_json(f"{SWARM}/{name}", lambda d: d.update(version=version))
         self.change_json(".agents/plugins/marketplace.json",
                          lambda d: next(p for p in d["plugins"] if p["name"] == "swarm2").update(version=version))
 
-    def make_native(self, version):
-        # The next generated release ships only the native Codex manifest beside the Claude one.
-        package = self.root / SWARM
-        for name in ("plugin.json", "mcp.json"):
-            (package / name).unlink(missing_ok=True)
-        (package / ".codex-plugin").mkdir(exist_ok=True)
-        (package / ".codex-plugin/plugin.json").write_text((package / ".claude-plugin/plugin.json").read_text())
-        for name in (".codex-plugin/plugin.json", ".claude-plugin/plugin.json"):
-            self.change_json(f"{SWARM}/{name}", lambda d: d.update(version=version))
-        self.set_swarm_catalog_version(version)
+    def change_native(self, change):
+        self.change_json(f"{SWARM}/.codex-plugin/plugin.json", change)
 
-    def make_portable(self, version):
-        package = self.root / SWARM
-        shutil.rmtree(package / ".codex-plugin", ignore_errors=True)
-        if not (package / "plugin.json").exists():
-            (package / "plugin.json").write_text((package / ".claude-plugin/plugin.json").read_text())
-        for name in ("plugin.json", ".claude-plugin/plugin.json"):
-            self.change_json(f"{SWARM}/{name}", lambda d: d.update(version=version))
-        self.set_swarm_catalog_version(version)
+    def change_swarm_server(self, change):
+        self.change_native(lambda d: change(d["mcpServers"]["swarm2"]))
 
-    def make_mixed(self, version):
-        # Both alternatives declared by the inventory ship together.
-        self.make_portable(version)
-        package = self.root / SWARM
-        (package / ".codex-plugin").mkdir()
-        (package / ".codex-plugin/plugin.json").write_text((package / "plugin.json").read_text())
-
-    def test_generated_swarm_version_can_advance_without_inventory_edits(self):
-        version = self.next_swarm_version()
-        for name in ("plugin.json", ".codex-plugin/plugin.json", ".claude-plugin/plugin.json"):
-            if (self.root / SWARM / name).is_file():
-                self.change_json(f"{SWARM}/{name}", lambda d: d.update(version=version))
-        self.set_swarm_catalog_version(version)
+    def test_future_native_swarm_release_validates_without_inventory_edits(self):
+        self.release_swarm("9.9.9")
         self.assertEqual(CHECK.validate(self.root), [])
 
-    def test_native_only_swarm_release_validates_without_inventory_edits(self):
-        self.make_native(self.next_swarm_version())
-        self.assertEqual(CHECK.validate(self.root), [])
+    def test_portable_only_swarm_release_is_rejected(self):
+        package = self.root / SWARM
+        (package / "plugin.json").write_text((package / ".codex-plugin/plugin.json").read_text())
+        shutil.rmtree(package / ".codex-plugin")
+        self.assert_invalid("swarm2/codex: native .codex-plugin/plugin.json is required")
+        self.assert_invalid("swarm2: root plugin.json masks the native Codex descriptor")
 
-    def test_portable_only_swarm_release_validates_without_inventory_edits(self):
-        self.make_portable(self.next_swarm_version())
-        self.assertEqual(CHECK.validate(self.root), [])
-
-    def test_native_swarm_release_without_a_codex_manifest_is_rejected(self):
-        self.make_native(self.next_swarm_version())
+    def test_native_swarm_manifest_is_required(self):
         (self.root / SWARM / ".codex-plugin/plugin.json").unlink()
-        self.assert_invalid("swarm2/codex: declared manifest is missing")
+        self.assert_invalid("swarm2/codex: native .codex-plugin/plugin.json is required")
+
+    def test_masking_root_swarm_manifest_is_rejected_even_when_it_agrees(self):
+        package = self.root / SWARM
+        (package / "plugin.json").write_text((package / ".codex-plugin/plugin.json").read_text())
+        self.assert_invalid("swarm2: root plugin.json masks the native Codex descriptor")
+
+    def test_masking_root_swarm_mcp_config_is_rejected_even_when_it_agrees(self):
+        package = self.root / SWARM
+        servers = json.loads((package / ".codex-plugin/plugin.json").read_text())["mcpServers"]
+        (package / "mcp.json").write_text(json.dumps({"mcpServers": servers}))
+        self.assert_invalid("swarm2: root mcp.json masks the native Codex descriptor")
+
+    def test_masking_root_swarm_symlink_is_rejected(self):
+        (self.root / SWARM / "plugin.json").symlink_to(".codex-plugin/plugin.json")
+        self.assert_invalid("swarm2: root plugin.json masks the native Codex descriptor")
 
     def test_native_swarm_manifest_name_must_match_inventory(self):
-        self.make_native(self.next_swarm_version())
-        self.change_json(f"{SWARM}/.codex-plugin/plugin.json", lambda d: d.update(name="swarm3"))
-        self.assert_invalid("swarm2/codex: manifest name disagrees with inventory")
+        for name, client in ((".codex-plugin/plugin.json", "codex"), (".claude-plugin/plugin.json", "claude_code")):
+            with self.subTest(manifest=name):
+                self.change_json(f"{SWARM}/{name}", lambda d: d.update(name="swarm3"))
+                self.assert_invalid(f"swarm2/{client}: manifest name disagrees with inventory")
+                self.change_json(f"{SWARM}/{name}", lambda d: d.update(name="swarm2"))
 
     def test_native_swarm_manifest_version_must_match_claude_manifest(self):
-        self.make_native(self.next_swarm_version())
-        self.change_json(f"{SWARM}/.codex-plugin/plugin.json", lambda d: d.update(version="0.0.1"))
+        self.change_native(lambda d: d.update(version="0.0.1"))
         self.assert_invalid("swarm2: local manifest versions must agree")
 
     def test_malformed_native_swarm_manifest_is_rejected_without_raising(self):
-        self.make_native(self.next_swarm_version())
-        for content in ("{not json", "[]", "null", '{"name": 7, "version": 7}'):
+        for content in ("{not json", "[]", "null", ""):
             with self.subTest(content=content):
                 (self.root / SWARM / ".codex-plugin/plugin.json").write_text(content)
-                self.assertNotEqual(CHECK.validate(self.root), [])
+                self.assert_invalid("swarm2/codex: native .codex-plugin/plugin.json is required")
+        (self.root / SWARM / ".codex-plugin/plugin.json").write_text('{"name": 7, "version": 7}')
+        self.assert_invalid("swarm2/codex: native manifest must define exactly one swarm2 MCP server")
 
-    def test_null_swarm_manifest_is_rejected_in_either_layout(self):
-        for make, name in ((self.make_native, ".codex-plugin/plugin.json"), (self.make_portable, "plugin.json")):
-            with self.subTest(manifest=name):
-                make(self.next_swarm_version())
-                (self.root / SWARM / name).write_text("null")
-                self.assert_invalid(f"{SWARM}/{name}: package manifest must be an object")
+    def test_null_swarm_manifest_is_rejected(self):
+        (self.root / SWARM / ".codex-plugin/plugin.json").write_text("null")
+        self.assert_invalid(f"{SWARM}/.codex-plugin/plugin.json: package manifest must be an object")
 
-    def test_mixed_swarm_layout_validates_when_both_manifests_agree(self):
-        self.make_mixed(self.next_swarm_version())
+    def test_swarm_mcp_server_must_be_exactly_one_swarm2_server(self):
+        server = {"url": "https://swarm2-mcp.netconnect.ro/mcp", "oauth": {"client_id": "swarm2-mcp"}, "scopes": []}
+        changes = {
+            "missing": lambda d: d.pop("mcpServers"),
+            "empty": lambda d: d.update(mcpServers={}),
+            "null": lambda d: d.update(mcpServers=None),
+            "list": lambda d: d.update(mcpServers=[]),
+            "null server": lambda d: d.update(mcpServers={"swarm2": None}),
+            "renamed": lambda d: d.update(mcpServers={"other": server}),
+            "extra": lambda d: d["mcpServers"].update(other=server),
+        }
+        for label, change in changes.items():
+            with self.subTest(change=label):
+                original = (self.root / SWARM / ".codex-plugin/plugin.json").read_text()
+                self.change_native(change)
+                self.assert_invalid("swarm2/codex: native manifest must define exactly one swarm2 MCP server")
+                (self.root / SWARM / ".codex-plugin/plugin.json").write_text(original)
+
+    def test_swarm_mcp_server_url_cannot_change(self):
+        self.change_swarm_server(lambda s: s.update(url="https://swarm2-mcp.netconnect.ro/other"))
+        self.assert_invalid("swarm2/codex: swarm2 MCP server URL changed unexpectedly")
+
+    def test_swarm_mcp_server_oauth_client_cannot_change(self):
+        for oauth in ({"client_id": "other"}, {}, None):
+            with self.subTest(oauth=oauth):
+                self.change_swarm_server(lambda s: s.update(oauth=oauth))
+                self.assert_invalid("swarm2/codex: swarm2 MCP server OAuth client changed unexpectedly")
+
+    def test_swarm_mcp_server_scopes_must_be_exact(self):
+        scopes = ["openid", "offline_access", "swarm2.read", "swarm2.write"]
+        for label, value in (("missing", scopes[:3]), ("duplicate", scopes + ["openid"]),
+                             ("extra", scopes + ["swarm2.admin"]), ("absent", None), ("nested", [scopes])):
+            with self.subTest(scopes=label):
+                self.change_swarm_server(lambda s: s.update(scopes=value))
+                self.assert_invalid("swarm2/codex: swarm2 MCP server OAuth scopes changed unexpectedly")
+        self.change_swarm_server(lambda s: s.update(scopes=list(reversed(scopes))))
         self.assertEqual(CHECK.validate(self.root), [])
 
-    def test_every_present_swarm_manifest_must_match_inventory_name(self):
-        for name in ("plugin.json", ".codex-plugin/plugin.json"):
-            with self.subTest(manifest=name):
-                self.make_mixed(self.next_swarm_version())
-                self.change_json(f"{SWARM}/{name}", lambda d: d.update(name="swarm3"))
-                self.assert_invalid("swarm2/codex: manifest name disagrees with inventory")
-                self.change_json(f"{SWARM}/{name}", lambda d: d.update(name="swarm2"))
+    def test_swarm_mcp_server_oauth_must_be_only_the_public_client(self):
+        for field in ({"client_secret": "x"}, {"callbackPort": 33418}, {"clientId": "swarm2-mcp"}):
+            with self.subTest(field=field):
+                self.change_swarm_server(lambda s: s.update(oauth={"client_id": "swarm2-mcp", **field}))
+                self.assert_invalid("swarm2/codex: swarm2 MCP server OAuth client changed unexpectedly")
+
+    def test_swarm_mcp_server_must_not_be_disabled(self):
+        for value in (False, "true", 1, None):
+            with self.subTest(enabled=value):
+                self.change_swarm_server(lambda s: s.update(enabled=value))
+                self.assert_invalid("swarm2/codex: swarm2 MCP server must not be disabled")
+
+    def test_swarm_mcp_server_rejects_extensions_and_other_transports(self):
+        manifest = self.root / SWARM / ".codex-plugin/plugin.json"
+        original = manifest.read_text()
+        for key, value in (("extensions", {}), ("command", "invalid"), ("args", []), ("env", {}),
+                           ("type", "http"), ("transport", "stdio"), ("headers", {}), ("serverUrl", "x")):
+            with self.subTest(key=key):
+                self.change_swarm_server(lambda s: s.update({key: value}))
+                self.assertEqual(CHECK.validate(self.root),
+                                 [f"swarm2/codex: swarm2 MCP server declares unsupported keys: {key}"])
+                manifest.write_text(original)
+
+    def test_reviewed_swarm_mcp_server_is_accepted_with_or_without_enabled(self):
+        self.assertEqual(CHECK.validate(self.root), [])
+        self.change_swarm_server(lambda s: s.update(enabled=True))
+        self.assertEqual(CHECK.validate(self.root), [])
+
+    def test_swarm_mcp_servers_may_reference_a_contained_config(self):
+        package = self.root / SWARM
+        servers = json.loads((package / ".codex-plugin/plugin.json").read_text())["mcpServers"]
+        (package / ".codex-plugin/mcp-servers.json").write_text(json.dumps({"mcpServers": servers}))
+        self.change_native(lambda d: d.update(mcpServers="./.codex-plugin/mcp-servers.json"))
+        self.assertEqual(CHECK.validate(self.root), [])
+        for content in ("{not json", "null", "{}"):
+            with self.subTest(content=content):
+                (package / ".codex-plugin/mcp-servers.json").write_text(content)
+                self.assert_invalid("swarm2/codex: native manifest must define exactly one swarm2 MCP server")
+
+    def test_swarm_mcp_servers_cannot_reference_a_masking_or_outside_config(self):
+        package = self.root / SWARM
+        servers = json.loads((package / ".codex-plugin/plugin.json").read_text())["mcpServers"]
+        (package / "mcp.json").write_text(json.dumps({"mcpServers": servers}))
+        for reference in ("./mcp.json", "../sunday/mcp.json"):
+            with self.subTest(reference=reference):
+                self.change_native(lambda d: d.update(mcpServers=reference))
+                self.assert_invalid("swarm2/codex: native manifest must define exactly one swarm2 MCP server")
+
+    def test_swarm_skill_must_be_discoverable(self):
+        skill = self.root / SWARM / "skills/working-with-swarm2/SKILL.md"
+        for label, change in (("missing key", lambda d: d.pop("skills")), ("missing dir", lambda d: d.update(skills="./nowhere/")),
+                              ("outside", lambda d: d.update(skills="../netconnect/skills/")), ("null", lambda d: d.update(skills=None))):
+            with self.subTest(skills=label):
+                original = (self.root / SWARM / ".codex-plugin/plugin.json").read_text()
+                self.change_native(change)
+                self.assert_invalid("swarm2/codex: working-with-swarm2 skill is not discoverable")
+                (self.root / SWARM / ".codex-plugin/plugin.json").write_text(original)
+        self.change_native(lambda d: d.update(skills=["./assets/", "./skills/"]))
+        self.assertEqual(CHECK.validate(self.root), [])
+        skill.write_text("")
+        self.assert_invalid("swarm2/codex: working-with-swarm2 skill is not discoverable")
+        skill.unlink()
+        self.assert_invalid("swarm2/codex: working-with-swarm2 skill is not discoverable")
 
     def test_unsupported_manifest_declarations_are_rejected(self):
         for declared in ({"path": "plugin.json"}, ["evil.json"], [], 7, ["plugin.json", "plugin.json"], [["plugin.json"]]):

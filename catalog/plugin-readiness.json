@@ -40,26 +40,65 @@
         },
         "codex": {
           "listed": true,
-          "package_status": "repairs_pending",
-          "manifest": ["plugin.json", ".codex-plugin/plugin.json"],
-          "reason": "Release 0.6.280 installed and auto-updated, but Codex CLI and desktop rejected its extensions and did not load the MCP server. Later releases need their own verification."
+          "package_status": "compatible",
+          "manifest": ".codex-plugin/plugin.json"
         }
       },
       "cloud": {
         "status": "account_or_workspace_specific"
       },
       "live_checks": {
-        "oauth": "not_tested",
-        "read_operation": "not_tested",
+        "oauth": "passed_on_tested_clients_only",
+        "read_operation": "passed_on_tested_clients_only",
+        "write_operation": "not_tested",
         "cli_install": {
           "claude_code_2.1.326": "passed",
           "codex_0.172.0": "passed",
           "source_access": "public"
         },
-        "codex_0.172.0_mcp_list": "server_absent_after_package_install",
-        "codex_0.172.0_direct_oauth_start": "authorization_url_returned",
-        "codex_native_auto_update_0.6.264_to_0.6.280": "passed_in_six_isolated_profiles",
-        "codex_0.6.280_mcp_load": "failed_extensions_rejected"
+        "release_0.6.314": {
+          "published_catalog_db9de2c3_ci": "passed",
+          "package_files_match_publisher": "passed_70_of_70",
+          "codex_desktop_official_only_profile": {
+            "oauth": "passed",
+            "swarm2_servers": 1,
+            "tools": 166,
+            "swarm_projects_read": "passed"
+          },
+          "codex_cli_0.172.0": {
+            "install_and_upgrade": "passed",
+            "discovery": "passed"
+          },
+          "claude_code_2.1.326": {
+            "upgrade_0.6.304_to_0.6.314": "passed",
+            "marketplace_auto_update": "enabled",
+            "tools": 166,
+            "swarm_capabilities_read": "passed",
+            "swarm_projects_read": "passed"
+          },
+          "chatgpt_personal_private_release": {
+            "zip_read_back": "matched",
+            "offered_surface": "desktop_only_on_tested_account",
+            "tool_use_web": "not_tested",
+            "tool_use_desktop": "not_tested"
+          },
+          "antigravity_1.5.25": {
+            "standalone_install_strict_validation": "passed",
+            "mcp_initialization": "unauthorized",
+            "cli_sign_in_action": "not_offered",
+            "oauth": "not_completed",
+            "connection": "not_established",
+            "tools": "none_available"
+          },
+          "write_operations": "not_tested",
+          "other_clients_and_platforms": "not_tested"
+        },
+        "historical": {
+          "codex_0.172.0_pre_native_release_mcp_list": "server_absent_after_package_install",
+          "codex_0.172.0_pre_native_release_direct_oauth_start": "authorization_url_returned",
+          "codex_release_0.6.280_mcp_load": "failed_extensions_rejected",
+          "codex_native_auto_update_release_0.6.264_to_0.6.280": "passed_in_six_isolated_profiles"
+        }
       },
       "tenant_context": "Read the authenticated user's capabilities, project context and organization/project instructions from MCP. Keep deployment-specific policy out of reusable instructions."
     },
