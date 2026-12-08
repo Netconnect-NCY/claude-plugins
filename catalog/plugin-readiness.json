@@ -84,7 +84,10 @@
           },
           "antigravity_1.5.25": {
             "standalone_install_strict_validation": "passed",
-            "oauth": "not_tested",
+            "mcp_initialization": "unauthorized",
+            "cli_sign_in_action": "not_offered",
+            "oauth": "not_completed",
+            "connection": "not_established",
             "tools": "none_available"
           },
           "write_operations": "not_tested",
