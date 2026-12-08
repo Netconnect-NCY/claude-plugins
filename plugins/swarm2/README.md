@@ -25,7 +25,7 @@ Already installed? `/plugin update swarm2` fetches the current version (needed f
 
 Plugin **0.6.x** targets `https://swarm2-mcp.netconnect.ro`, the only deployed environment. Service dev was decommissioned on 2026-11-08. Its `baseUrl` setting supplies `${user_config.baseUrl}/mcp` and the pane URL. Target repositories still support dev/prod deployment APIs.
 
-**Keep it updated automatically.** Claude Code turns auto-update OFF by default for third-party marketplaces such as `netconnect`, so a new plugin version is not installed until you update it. Turn it on once: `/plugin` → **Marketplaces** → `netconnect` → **Enable auto-update** (Claude Code then checks a few minutes after a session starts and asks for `/reload-plugins`). Update now with `claude plugin update swarm2@netconnect`. Every catalog sync publishes a higher version (`0.6.<n>`), and the pane footer shows the version you run. Repositories can turn it on for everyone who opens them with `extraKnownMarketplaces.netconnect.autoUpdate: true` in `.claude/settings.json` (as this repository does).
+**Keep it updated automatically.** Claude Code turns auto-update OFF by default for third-party marketplaces such as `netconnect`, so a new plugin version is not installed until you update it. Turn it on once: `/plugin` → **Marketplaces** → `netconnect` → **Enable auto-update** (Claude Code then checks a few minutes after a session starts and asks for `/reload-plugins`). Update now with `claude plugin update swarm2@netconnect`. Every catalog sync publishes a higher version (latest published patch + 1, stamped at publication), and the pane footer shows the version you run. Repositories can turn it on for everyone who opens them with `extraKnownMarketplaces.netconnect.autoUpdate: true` in `.claude/settings.json` (as this repository does).
 
 
 If the marketplace is unavailable, add the MCP server manually instead:
@@ -283,3 +283,9 @@ This plugin is published to the public catalog [Netconnect-NCY/claude-plugins](h
 Quota waits appear under NEEDS YOU and as a paused “waiting for quota” run, with the earliest automatic retry when known. An account's “quota cooldown” window shows when it becomes eligible again, without inventing a remaining balance. The scheduler resumes eligible work automatically; updating the credentials owner's account can permit an earlier retry. Explicit providers stay pinned and the organisation pool is used only when already enabled and authorized. The default maximum wait is 24 hours (`SWARM2_QUOTA_MAX_WAIT_SECONDS`); expiry fails with `quota_exhausted`. See `docs/QUOTA_FAILOVER.md` in the source repository for continuation and visibility rules.
 
 Code map refs are cache-only: full commit SHA or a unique cached hex prefix of at least 7 characters. Omit `ref` for the most recently built/used cached map, which may differ from the current branch head. Branch/tag names are refused. `status:not_cached` means no usable cached map exists; `status:withheld` means safety checks could not pass. Neither starts work. Maps are built at run startup; retain the returned `sha`. Queries match any of at most eight whitespace-separated terms on paths/symbol names (case-insensitive, 200 characters maximum). Map text is capped at 24 KiB, and the complete MCP result at 64 KiB; `truncated` reports omitted content.
+
+## Contributing: versions and changelog
+
+Do not edit version fields (`.claude-plugin`, `.codex-plugin`, `.antigravity-plugin`, `openai/plugin.json`, `PLUGIN_VERSION`) or
+`CHANGELOG.md` in a change. Add one bullet in `changes/<slug>.md` instead; the publisher stamps the version and folds the
+fragments into the published changelog (see `changes/README.md` and `docs/PLUGIN-PUBLISHING.md`).

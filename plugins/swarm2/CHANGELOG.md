@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.6.334
+
+- Versions and the changelog are assembled at publication: each change adds a `changes/<slug>.md` fragment, and the
+  publisher stamps the next version (latest published or source, patch + 1) and the folded changelog into the staged package.
+
 ## 0.6.3
 
 - Merge train projects get their own lines under the project header instead of a summary appended to it (and cut off): mode and
