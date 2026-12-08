@@ -24,6 +24,8 @@ PLACEHOLDER = re.compile(r"(?:\$\{[^}]+\}|<[^>]+>|REPLACE_ME|YOUR_[A-Z_]+|exampl
 NATIVE_MANIFEST = ".codex-plugin/plugin.json"
 # Root files that portable Codex loaders prefer over the native descriptor.
 MASKING_FILES = ("plugin.json", "mcp.json")
+# Keys a native server descriptor may declare: one public OAuth HTTP connection, optionally explicitly enabled.
+NATIVE_SERVER_KEYS = {"url", "oauth", "scopes", "enabled"}
 # Products whose Codex listing must stay on the native layout, with their public connection details.
 NATIVE_LISTINGS = {
     "swarm2": {
@@ -188,7 +190,12 @@ def check_native_listing(name, package, spec, errors):
         oauth, scopes = server.get("oauth"), server.get("scopes")
         if server.get("url") != spec["url"]:
             errors.append(f"{name}/codex: {spec['server']} MCP server URL changed unexpectedly")
-        if not isinstance(oauth, dict) or oauth.get("client_id") != spec["client_id"]:
+        extra = sorted(str(key) for key in server if key not in NATIVE_SERVER_KEYS)
+        if extra:
+            errors.append(f"{name}/codex: {spec['server']} MCP server declares unsupported keys: {', '.join(extra)}")
+        if "enabled" in server and server["enabled"] is not True:
+            errors.append(f"{name}/codex: {spec['server']} MCP server must not be disabled")
+        if not isinstance(oauth, dict) or oauth != {"client_id": spec["client_id"]}:
             errors.append(f"{name}/codex: {spec['server']} MCP server OAuth client changed unexpectedly")
         if (not isinstance(scopes, list) or not all(isinstance(scope, str) for scope in scopes)
                 or len(set(scopes)) != len(scopes) or set(scopes) != spec["scopes"]):

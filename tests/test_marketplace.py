@@ -209,6 +209,34 @@ class MarketplaceTests(unittest.TestCase):
         self.change_swarm_server(lambda s: s.update(scopes=list(reversed(scopes))))
         self.assertEqual(CHECK.validate(self.root), [])
 
+    def test_swarm_mcp_server_oauth_must_be_only_the_public_client(self):
+        for field in ({"client_secret": "x"}, {"callbackPort": 33418}, {"clientId": "swarm2-mcp"}):
+            with self.subTest(field=field):
+                self.change_swarm_server(lambda s: s.update(oauth={"client_id": "swarm2-mcp", **field}))
+                self.assert_invalid("swarm2/codex: swarm2 MCP server OAuth client changed unexpectedly")
+
+    def test_swarm_mcp_server_must_not_be_disabled(self):
+        for value in (False, "true", 1, None):
+            with self.subTest(enabled=value):
+                self.change_swarm_server(lambda s: s.update(enabled=value))
+                self.assert_invalid("swarm2/codex: swarm2 MCP server must not be disabled")
+
+    def test_swarm_mcp_server_rejects_extensions_and_other_transports(self):
+        manifest = self.root / SWARM / ".codex-plugin/plugin.json"
+        original = manifest.read_text()
+        for key, value in (("extensions", {}), ("command", "invalid"), ("args", []), ("env", {}),
+                           ("type", "http"), ("transport", "stdio"), ("headers", {}), ("serverUrl", "x")):
+            with self.subTest(key=key):
+                self.change_swarm_server(lambda s: s.update({key: value}))
+                self.assertEqual(CHECK.validate(self.root),
+                                 [f"swarm2/codex: swarm2 MCP server declares unsupported keys: {key}"])
+                manifest.write_text(original)
+
+    def test_reviewed_swarm_mcp_server_is_accepted_with_or_without_enabled(self):
+        self.assertEqual(CHECK.validate(self.root), [])
+        self.change_swarm_server(lambda s: s.update(enabled=True))
+        self.assertEqual(CHECK.validate(self.root), [])
+
     def test_swarm_mcp_servers_may_reference_a_contained_config(self):
         package = self.root / SWARM
         servers = json.loads((package / ".codex-plugin/plugin.json").read_text())["mcpServers"]
