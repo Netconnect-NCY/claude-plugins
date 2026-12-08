@@ -39,95 +39,98 @@ described below.
 
 `scripts/swarm2_web_sync.py` is an offline Python standard library helper. It
 reads local directories and writes one overlay ZIP. It never authenticates,
-fetches, uploads or deletes anything, and it never prints private file
-contents. Its JSON plan on stdout holds only status, versions, paths and hashes.
+fetches, uploads or deletes anything, and its errors and JSON plan (status,
+versions, paths and hashes) never include private file contents. It does not
+prove that a web update succeeded; only the owner's after readback does.
 
 ### Inputs
 
-- `--catalog`: a checkout of this marketplace at a verified commit. It must have
-  exactly one `swarm2` entry in `.claude-plugin/marketplace.json` and in
-  `.agents/plugins/marketplace.json`. The package is read from `plugins/swarm2`.
+- `--catalog`: the root of a trusted checkout of this marketplace at a verified
+  commit (the directory holding `.claude-plugin/` and `plugins/`). It must list
+  exactly one `swarm2` entry in each marketplace file. The package is read from
+  `plugins/swarm2`.
+- `--expected-catalog-version`: the plain verified package version, for
+  example `0.6.314`. It must equal the `plugins/swarm2` manifest version.
 - `--account`: a private directory holding the current app plugin files, read
   back with Plugin Creator.
-- `--previous` (optional): the `plugins/swarm2` package from the previously
-  synced trusted release. It is the drift baseline.
-- `--expected-release-id`: `swarm2@<version>` from the verified release.
-- `--out`: a new `.zip` path. It must not exist, must have an existing real
-  parent directory, and must sit outside every input directory.
+- `--previous`: the `plugins/swarm2` package of the last verified sync, the
+  drift baseline. Omit it only for a first import.
+- `--out`: a new `.zip` path outside every input, in an existing real
+  directory. The ZIP is written to a private (0600) temporary file there and
+  published without ever replacing an existing file.
 
-### Supported account layouts
+`--expected-catalog-version` is not Plugin Creator's `expected_release_id`.
+That value comes from the current account readback and identifies the account
+plugin release the update is conditional on.
 
-The account directory must contain `plugin.json`, `.codex-plugin/plugin.json`,
-or both. Each manifest must:
+### Checks
 
-- be a JSON object with a `MAJOR.MINOR.PATCH` `version`. If both exist, their
-  `name` and `version` must match;
-- use the conventional skills path: `skills` absent, or `./skills/`;
-- declare no `mcpServers` or `hooks`. The connection belongs to the App binding.
+Every path the helper reads is checked component by component below its root.
+Symlinks, non-regular files, unsafe names (`..`, backslashes, control
+characters), malformed JSON or duplicate keys, invalid names or versions and IO
+errors fail closed. Inside `skills/working-with-swarm2/` every file must be
+Markdown; any other file is refused rather than dropped. Other skills are not
+read or uploaded.
 
-Anything else, any symlink, or an unreadable manifest fails closed.
+Account manifests (`plugin.json`, `.codex-plugin/plugin.json`, or both) must
+have a non-empty `name` and a `MAJOR.MINOR.PATCH` `version` that agree, use the
+skills path `./skills/` (or none), and declare no `mcpServers` or `hooks`.
 
 ### What the overlay contains
 
-- Each account manifest that exists, unchanged except that its patch version is
-  incremented. The account version is independent from the upstream version.
-  All other fields, including the App binding and metadata, are kept as they
-  are.
+- Each account manifest, unchanged except for an incremented patch version.
+  All App-owned fields, including the App binding, are kept.
 - The official `skills/working-with-swarm2/**/*.md` files.
 
-It never contains `.mcp.json`, `mcp.json`, hooks, App connection files, other
-skills or any other account file. Upload it as an overlay so those stay as they
-are.
+Never `.mcp.json`, hooks, App connection files, other skills or other account
+files.
 
 ### Decisions
 
 | Account skill | Result |
 | --- | --- |
-| Identical to upstream | `unchanged`. No ZIP is written. |
-| Absent | `first_import`. Adds the skill. No baseline needed. |
-| Exactly matches `--previous` | `update`. `delete_paths` lists previously managed files that upstream dropped. |
-| Differs from `--previous` (edit, addition or deletion) | Refused as local skill edits. |
-| Differs from upstream and no `--previous` | Refused. A baseline is required. |
-| Upstream version lower than `--previous` | Refused as a downgrade. |
-
-`delete_paths` only ever names files that matched the baseline. Remove them in a
-separate, explicit step. The ZIP never removes anything.
+| Identical to upstream | `unchanged`. Nothing is written. |
+| Absent, no `--previous` | `first_import`. |
+| Absent, with `--previous` | Refused as drift. |
+| Exactly matches `--previous` | `update`, with obsolete files in `delete_paths`. |
+| Differs from `--previous` | Refused as local skill edits. |
+| Present and differs, no `--previous` | Refused. A baseline is required. |
+| Upstream older than `--previous`, or same version with different skill bytes | Refused. |
 
 ### Scheduled owner automation
 
-The helper sends no account requests. A scheduled owner job does that around it:
-
-1. Before running, confirm the account identity, that the plugin is private and
-   owned by you, that it is bound to the Swarm2 App, the release provenance, and
-   the source commit.
-2. Check out this catalog at the verified source commit, and keep the previously
-   synced release package as the baseline.
-3. Read back the current app plugin files with Plugin Creator into a private
-   directory, the *before* readback.
-4. Run:
+1. Verify the private web account: identity, that the plugin is private and
+   yours, and that it is bound to the Swarm2 App. Verify the release
+   provenance and source commit of the trusted checkout.
+2. Read back the current plugin files with Plugin Creator into a private
+   directory, and note its `expected_release_id`.
+3. From a private working directory containing the trusted checkout root
+   `swarm2-catalog/`, run for an update:
 
    ```bash
-   python3 -I scripts/swarm2_web_sync.py \
-     --catalog ./catalog --account ./private/readback \
-     --previous ./baseline/plugins/swarm2 \
-     --expected-release-id swarm2@<version> \
-     --out ./private/out/swarm2-overlay.zip
+   python3 -I swarm2-catalog/scripts/swarm2_web_sync.py \
+     --catalog swarm2-catalog \
+     --expected-catalog-version 0.6.314 \
+     --account private/readback \
+     --previous baseline/plugins/swarm2 \
+     --out private/out/swarm2-overlay.zip
    ```
 
-5. On `unchanged`, stop. On a refusal (exit code 1), stop and notify the owner.
-6. Upload the overlay ZIP to the same private plugin. Remove only the listed
-   `delete_paths`, scoped to `skills/working-with-swarm2/`.
-7. Read back again (the *after* readback). Check that the version and skill
-   hashes match the plan, and that the App binding and other files are as they
-   were.
-8. Notify the owner of the result, then record the new release as the next
-   baseline.
+   For a first import, drop the `--previous` line.
+4. On `unchanged`, stop. On a refusal (exit code 1), stop and notify the owner;
+   local edits are kept as they are.
+5. Apply the overlay ZIP and the plan's `delete_paths` (all scoped to
+   `skills/working-with-swarm2/`) together in one conditional update using the
+   readback's `expected_release_id`, so it applies atomically or not at all.
+   Keep the existing App registration.
+6. Read back again. Check the version and skill hashes against the plan and
+   that the App binding and other files are unchanged.
+7. Only then record this release package as the new baseline. Until then, keep
+   the last verified baseline.
 
 ### Limitations
 
-- The helper only compares markdown files. Non-markdown files in the target
-  skill directory are not uploaded or checked.
 - Provenance, ownership and App binding checks are the caller's responsibility.
-- Without `--previous`, it can only add an absent skill or detect a no-op.
-- Overlay upload and path removal behaviour depend on the ChatGPT plugin tools
+- The managed skill may only contain Markdown files.
+- Conditional update and path removal depend on the Plugin Creator tools
   available to the owner.
