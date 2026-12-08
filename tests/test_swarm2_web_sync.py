@@ -198,5 +198,162 @@ class WebSyncTests(unittest.TestCase):
         self.assertEqual(self.out.read_text(), "existing")
 
 
+    def test_symlinked_parents_are_rejected_under_every_root(self):
+        outside = self.tmp / "outside"
+        cases = [
+            (self.account, "skills"),
+            (self.account, SKILL),
+            (self.account, ".codex-plugin"),
+            (self.previous, "skills"),
+            (self.previous, ".codex-plugin"),
+            (self.catalog, ".agents"),
+            (self.catalog, ".claude-plugin"),
+            (self.catalog, "plugins"),
+            (self.catalog, "plugins/swarm2/skills"),
+        ]
+        self.install(V1)
+        write(self.account / ".codex-plugin/plugin.json", dict(self.app, skills="./skills/"))
+        for root, relative in cases:
+            with self.subTest(relative=relative, root=root.name):
+                target = root / relative
+                outside.mkdir(parents=True)
+                target.rename(outside / "moved")
+                os.symlink(outside / "moved", target)
+                try:
+                    self.refused("symlinks")
+                finally:
+                    target.unlink()
+                    (outside / "moved").rename(target)
+                    outside.rmdir()
+        self.assertEqual(self.ok()["status"], "update")
+
+    def test_managed_skill_rejects_non_markdown_and_nonregular_entries(self):
+        self.install(V1)
+        write(self.account / SKILL / "assets/logo.svg", "<svg/>")
+        self.refused("non-Markdown")
+        (self.account / SKILL / "assets/logo.svg").unlink()
+        os.mkfifo(self.account / SKILL / "pipe.md")
+        self.refused("not a regular file")
+        (self.account / SKILL / "pipe.md").unlink()
+        write(self.catalog / "plugins/swarm2" / SKILL / "logo.png", "png")
+        self.refused("non-Markdown")
+
+    def test_unsafe_names_are_rejected(self):
+        self.install(V1)
+        write(self.account / SKILL / "references\\evil.md", "x\n")
+        self.refused("unsafe file name")
+        with self.assertRaises(sync.SyncError):
+            sync.safe_name("skills/../plugin.json", "zip")
+        with self.assertRaises(sync.SyncError):
+            sync.safe_name("/plugin.json", "zip")
+
+    def test_unrelated_account_skills_are_left_alone(self):
+        write(self.account / "skills/local-notes/image.png", "binary")
+        self.install(V1)
+        result = self.ok()
+        self.assertEqual(result["status"], "update")
+        self.assertFalse(any("local-notes" in name for name in self.archive()))
+
+    def test_invalid_manifests_fail_cleanly_without_private_contents(self):
+        secret = "PRIVATE-SECRET-VALUE"
+        cases = [
+            ('{"name": "a", "name": "b", "version": "0.0.7"}', "malformed JSON"),
+            ('{"name": "%s", "version": ' % secret, "malformed JSON"),
+            ('{"name": "x", "version": NaN}', "malformed JSON"),
+            ('["%s"]' % secret, "JSON object"),
+            (b"\xff\xfe", "malformed JSON"),
+            ({"version": "0.0.7"}, "non-empty string"),
+            ({"name": "", "version": "0.0.7"}, "non-empty string"),
+            ({"name": ["x"], "version": "0.0.7"}, "non-empty string"),
+            ({"name": "x", "version": 7}, "MAJOR.MINOR.PATCH"),
+            ({"name": "x", "version": "01.0.0"}, "MAJOR.MINOR.PATCH"),
+            ({"name": "x", "version": "0.0.7", "skills": ["./skills/"]}, "skills path"),
+        ]
+        for content, phrase in cases:
+            with self.subTest(content=content):
+                path = self.account / "plugin.json"
+                if isinstance(content, bytes):
+                    path.write_bytes(content)
+                else:
+                    write(path, content)
+                code, _, stderr = self.run_cli()
+                self.assertEqual(code, 1)
+                self.assertIn(phrase, json.loads(stderr)["reason"])
+                self.assertNotIn(secret, stderr)
+                self.assertFalse(self.out.exists())
+
+    def test_unreadable_skill_file_fails_cleanly(self):
+        if os.geteuid() == 0:
+            self.skipTest("root can read any file")
+        self.install(V1)
+        (self.account / SKILL / "SKILL.md").chmod(0)
+        self.refused("unreadable")
+
+    def test_deleted_managed_skill_with_baseline_is_drift(self):
+        result = self.ok(previous=False)
+        self.assertEqual(result["status"], "first_import")
+        self.out.unlink()
+        self.refused("missing but a baseline was given")
+
+    def test_same_version_with_different_upstream_bytes_is_refused(self):
+        package(self.previous, "1.4.0", V1)
+        self.install(V1)
+        self.refused("same version")
+        self.previous = package(self.tmp / "same", "1.4.0", V2)
+        self.install(V2)
+        self.assertEqual(self.ok()["status"], "unchanged")
+
+    def test_output_is_private_and_temp_files_are_cleaned(self):
+        self.ok(previous=False)
+        self.assertEqual(self.out.stat().st_mode & 0o777, 0o600)
+        self.assertEqual(sorted(path.name for path in self.out.parent.iterdir()), ["overlay.zip"])
+
+    def test_output_raced_into_existence_is_not_clobbered(self):
+        original = sync.write_zip
+
+        def racing(out, entries):
+            out.write_text("someone else")
+            return original(out, entries)
+
+        sync.write_zip = racing
+        try:
+            code, stdout, stderr = self.run_cli(previous=False)
+        finally:
+            sync.write_zip = original
+        self.assertEqual(code, 1)
+        self.assertIn("overwrite", stderr)
+        self.assertEqual(self.out.read_text(), "someone else")
+        self.assertEqual(sorted(path.name for path in self.out.parent.iterdir()), ["overlay.zip"])
+
+    def test_failed_write_leaves_no_files(self):
+        original = sync.zipfile.ZipFile.writestr
+
+        def failing(*args, **kwargs):
+            raise OSError("disk full")
+
+        sync.zipfile.ZipFile.writestr = failing
+        try:
+            self.refused("could not write", previous=False)
+        finally:
+            sync.zipfile.ZipFile.writestr = original
+        self.assertEqual(list(self.out.parent.iterdir()), [])
+
+    def test_unrelated_files_in_output_directory_are_kept(self):
+        keep = self.out.parent / ".overlay.zip.keep.partial"
+        write(keep, "not ours")
+        self.ok(previous=False)
+        self.assertEqual(keep.read_text(), "not ours")
+
+    def test_app_owned_fields_are_preserved_verbatim(self):
+        app = {"name": "my-swarm2", "version": "0.0.7", "apps": "./.app.json", "skills": "./skills",
+               "interface": {"displayName": "Swarm2 ü", "nested": [1, 2.5, None, True]}, "custom": {"x": "y"}}
+        write(self.account / "plugin.json", app)
+        self.ok(previous=False)
+        written = json.loads(self.archive()["plugin.json"])
+        self.assertEqual(written, dict(app, version="0.0.8"))
+        self.assertEqual(list(written), list(app))
+        self.assertEqual((self.account / ".app.json").read_text(),
+                         json.dumps({"apps": {"swarm2": {"id": "synthetic-app-binding"}}}))
+
 if __name__ == "__main__":
     unittest.main()
