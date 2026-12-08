@@ -94,13 +94,12 @@ Use the marketplace or connector controls available in your client.
 
 ## Swarm2 quick start
 
-Use one Swarm2 entry per client catalog. The source repository
-`Netconnect-NCY/swarm2-mcp` publishes relevant `main` changes to this public
-`Netconnect-NCY/claude-plugins` catalog. If you already have a working Swarm2
-connection, keep it until the official entry is verified, then disable duplicates.
+Install one official Swarm2 entry per client, sign in with your NetConnect
+account in the browser, then verify. No separate direct MCP setup is needed for
+Claude Code or Codex. If an older Swarm2 connection is also configured, disable
+the duplicate once the official entry works.
 
-**Claude Code.** Run these inside Claude Code. The last command opens `/mcp`,
-where you sign in with NetConnect.
+**Claude Code.** Run these inside Claude Code. `/mcp` opens the browser sign-in.
 
 ```text
 /plugin marketplace add Netconnect-NCY/claude-plugins
@@ -109,40 +108,32 @@ where you sign in with NetConnect.
 /mcp
 ```
 
-For automatic updates, enable auto-update for this third-party marketplace in
-**/plugin → Marketplaces**.
+To receive updates, enable auto-update for this marketplace in
+**/plugin → Marketplaces**, then reload plugins after an update.
 
-**Codex CLI and desktop.** Run these in your terminal and complete the browser
-sign-in. On desktop, use the
+**Codex CLI and desktop.** Run these in your terminal, then complete the browser
+sign-in. On desktop, you can use the
 [Swarm2 install link](codex://plugins/install/swarm2?marketplace=netconnect-claude-plugins).
 
 ```bash
 codex plugin marketplace add Netconnect-NCY/claude-plugins
 codex plugin add swarm2@netconnect-claude-plugins
-codex mcp list
-codex mcp login swarm2
 ```
 
-In testing, native Codex app-server startup upgraded both the catalog and the
-installed plugin from official 0.6.264 to 0.6.280 in six isolated real GitHub
-profiles. This covered CLI 0.172.0, desktop 0.174.0-alpha.17 and daemon 0.174.0
-with no config edit or scheduler. Listing plugins alone did not trigger the
-update. To update by hand, run `codex plugin marketplace upgrade netconnect-claude-plugins`,
-which updates all installed packages from that marketplace. Then check the
-version and open a fresh chat. Release 0.6.280 did not load the MCP server on
-CLI or desktop because Codex rejected its extensions. Later releases need their
-own check.
+Native Codex startup refreshes the marketplace and the installed plugin. To
+update by hand, run `codex plugin marketplace upgrade netconnect-claude-plugins`,
+which updates all installed plugins from this marketplace, then open a fresh chat.
 
-**ChatGPT workspace.** Where enabled, GitHub sync runs daily. **Sync now** is a
-separate step from refreshing tools and from signing in. Desktop-only imports
-need the desktop app. Personal uploads need separate official cloud release
-updates. On the web, use a supported web-compatible package or a connected app
-with its own OAuth.
+**Personal ChatGPT.** A personal upload needs its own official OpenAI ZIP
+release for each update and may be offered on desktop only. It is separate from
+workspace GitHub sync, web connection and tool refresh. In a workspace, GitHub
+sync, **Sync now**, tool refresh and sign-in are separate steps.
 
-**Antigravity.** Run `agy plugin install https://github.com/Netconnect-NCY/swarm2-plugin`,
-then sign in. Other remote MCP clients can connect to
-`https://swarm2-mcp.netconnect.ro/mcp` with the public OAuth client `swarm2-mcp`
-where the client supports it.
+**Antigravity.** Install the standalone package with
+`agy plugin install https://github.com/Netconnect-NCY/swarm2-plugin`. Sign-in
+depends on the OAuth callback registered for that client and is not verified.
+Other remote MCP clients can connect to `https://swarm2-mcp.netconnect.ro/mcp`
+with the public OAuth client `swarm2-mcp` where the client supports it.
 
 **Verify.** In a fresh chat, ask Swarm2 to run `swarm_capabilities` and
 `swarm_projects`. More client details are in the
@@ -199,7 +190,7 @@ These independent checks answer different questions:
 
 Neither catalog validation nor a public HTTP response proves successful OAuth,
 tenant selection, all service permissions, or compatibility on every platform.
-The inventory records the observed CLI package checks and leaves unperformed OAuth and service reads as `not_tested`.
+The inventory scopes each OAuth and read result to the tested client and release, and records anything unperformed, including writes, as `not_tested`.
 An HTTP authentication challenge can indicate a reachable protected service;
 it is not the same as an authenticated successful call.
 
