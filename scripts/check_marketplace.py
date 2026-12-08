@@ -21,6 +21,19 @@ SENSITIVE_KEYS = {"clientsecret", "client_secret", "access_token", "refresh_toke
 PRIVATE_KEY = re.compile(r"-----BEGIN (?:RSA |EC |OPENSSH |DSA )?PRIVATE KEY-----")
 APP_ID = re.compile(r"(?:asdk_app_|connector_|templated_apps_)[A-Za-z0-9][A-Za-z0-9_-]*")
 PLACEHOLDER = re.compile(r"(?:\$\{[^}]+\}|<[^>]+>|REPLACE_ME|YOUR_[A-Z_]+|example(?:[-_].*)?)", re.IGNORECASE)
+NATIVE_MANIFEST = ".codex-plugin/plugin.json"
+# Root files that portable Codex loaders prefer over the native descriptor.
+MASKING_FILES = ("plugin.json", "mcp.json")
+# Products whose Codex listing must stay on the native layout, with their public connection details.
+NATIVE_LISTINGS = {
+    "swarm2": {
+        "server": "swarm2",
+        "url": "https://swarm2-mcp.netconnect.ro/mcp",
+        "client_id": "swarm2-mcp",
+        "scopes": {"openid", "offline_access", "swarm2.read", "swarm2.write"},
+        "skill": "working-with-swarm2",
+    },
+}
 
 
 def read_json(path):
@@ -142,6 +155,55 @@ def check_package_privacy(root, package, errors):
                 check_app_references(document, relative, errors)
 
 
+def package_json(package, relative):
+    """Return a contained regular file's JSON, or None when it is unsafe, missing or malformed."""
+    path = contained_path(package, relative)
+    if path is None or not path.is_file():
+        return None
+    try:
+        return read_json(path)
+    except (OSError, UnicodeDecodeError, json.JSONDecodeError):
+        return None
+
+
+def check_native_listing(name, package, spec, errors):
+    """Keep a native Codex listing from regressing to a masked, disconnected or skill-less layout."""
+    for masking in MASKING_FILES:
+        path = package / masking
+        if path.exists() or path.is_symlink():
+            errors.append(f"{name}: root {masking} masks the native Codex descriptor")
+    manifest = package_json(package, NATIVE_MANIFEST)
+    if not isinstance(manifest, dict):
+        errors.append(f"{name}/codex: native {NATIVE_MANIFEST} is required")
+        return
+    servers = manifest.get("mcpServers")
+    if isinstance(servers, str):
+        # A referenced configuration must live inside the package, never in a masking root file.
+        document = package_json(package, servers) if normalized_path(servers) not in MASKING_FILES else None
+        servers = document.get("mcpServers") if isinstance(document, dict) else None
+    server = servers.get(spec["server"]) if isinstance(servers, dict) and len(servers) == 1 else None
+    if not isinstance(server, dict):
+        errors.append(f"{name}/codex: native manifest must define exactly one {spec['server']} MCP server")
+    else:
+        oauth, scopes = server.get("oauth"), server.get("scopes")
+        if server.get("url") != spec["url"]:
+            errors.append(f"{name}/codex: {spec['server']} MCP server URL changed unexpectedly")
+        if not isinstance(oauth, dict) or oauth.get("client_id") != spec["client_id"]:
+            errors.append(f"{name}/codex: {spec['server']} MCP server OAuth client changed unexpectedly")
+        if (not isinstance(scopes, list) or not all(isinstance(scope, str) for scope in scopes)
+                or len(set(scopes)) != len(scopes) or set(scopes) != spec["scopes"]):
+            errors.append(f"{name}/codex: {spec['server']} MCP server OAuth scopes changed unexpectedly")
+    skills = manifest.get("skills")
+    found = False
+    for item in skills if isinstance(skills, list) else [skills]:
+        base = contained_path(package, item)
+        if base is not None and base.is_dir():
+            skill = contained_path(package, PurePosixPath(normalized_path(item), spec["skill"], "SKILL.md").as_posix())
+            found = found or (skill is not None and skill.is_file() and skill.stat().st_size > 0)
+    if not found:
+        errors.append(f"{name}/codex: {spec['skill']} skill is not discoverable")
+
+
 def expected_source(distribution, client):
     kind = distribution.get("kind")
     if kind == "local":
@@ -253,6 +315,8 @@ def validate(root):
                 errors.append(f"{name}/{client}: cannot list a package that does not exist")
             if state["package_status"] != "compatible" and not state.get("reason"):
                 errors.append(f"{name}/{client}: non-ready state needs a reason")
+            if client == "codex" and state["listed"] and name in packages and name in NATIVE_LISTINGS:
+                check_native_listing(name, packages[name], NATIVE_LISTINGS[name], errors)
             if state["listed"] and name in packages:
                 declared = state.get("manifest")
                 # A generated package may move between layouts; a list names every accepted one.
