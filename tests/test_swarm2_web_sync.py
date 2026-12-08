@@ -31,7 +31,6 @@ def package(root, version, skill):
     write(root / "hooks.json", {"hooks": {}})
     for relative, text in skill.items():
         write(root / SKILL / relative, text)
-    write(root / SKILL / "notes.txt", "not markdown")
     return root
 
 
@@ -58,6 +57,8 @@ class WebSyncTests(unittest.TestCase):
 
     def run_cli(self, *extra, previous=True):
         args = ["--catalog", str(self.catalog), "--account", str(self.account), "--out", str(self.out), *extra]
+        if "--expected-catalog-version" not in extra:
+            args += ["--expected-catalog-version", "1.4.0"]
         if previous:
             args += ["--previous", str(self.previous)]
         stdout, stderr = io.StringIO(), io.StringIO()
@@ -86,7 +87,7 @@ class WebSyncTests(unittest.TestCase):
             write(self.account / SKILL / relative, text)
 
     def test_first_import_adds_skill_and_bumps_patch(self):
-        result = self.ok("--expected-release-id", "swarm2@1.4.0", previous=False)
+        result = self.ok("--expected-catalog-version", "1.4.0", previous=False)
         self.assertEqual(result["status"], "first_import")
         self.assertEqual(result["next_account_version"], "0.0.8")
         self.assertEqual(result["delete_paths"], [])
@@ -131,8 +132,9 @@ class WebSyncTests(unittest.TestCase):
         self.install(V1)
         self.refused("downgrade")
 
-    def test_release_id_mismatch_is_refused(self):
-        self.refused("expected_release_id", "--expected-release-id", "swarm2@9.9.9")
+    def test_catalog_version_mismatch_is_refused(self):
+        self.refused("--expected-catalog-version", "--expected-catalog-version", "9.9.9")
+        self.refused("--expected-catalog-version", "--expected-catalog-version", "swarm2@1.4.0")
 
     def test_upload_preserves_binding_metadata_and_omits_private_and_raw_files(self):
         write(self.account / ".codex-plugin/plugin.json", dict(self.app, skills="./skills/"))
