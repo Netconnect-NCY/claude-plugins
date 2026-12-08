@@ -301,6 +301,7 @@ class WebSyncTests(unittest.TestCase):
         self.refused("same version")
         self.previous = package(self.tmp / "same", "1.4.0", V2)
         self.install(V2)
+        (self.account / SKILL / "references/old.md").unlink()
         self.assertEqual(self.ok()["status"], "unchanged")
 
     def test_output_is_private_and_temp_files_are_cleaned(self):
