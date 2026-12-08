@@ -254,12 +254,30 @@ def validate(root):
             if state["package_status"] != "compatible" and not state.get("reason"):
                 errors.append(f"{name}/{client}: non-ready state needs a reason")
             if state["listed"] and name in packages:
-                manifest = state.get("manifest")
-                if manifest not in MANIFESTS:
+                declared = state.get("manifest")
+                # A generated package may move between layouts; a list names every accepted one.
+                candidates = [declared] if isinstance(declared, str) else declared
+                if (not isinstance(candidates, list) or not candidates
+                        or not all(isinstance(item, str) and item in MANIFESTS for item in candidates)
+                        or len(set(candidates)) != len(candidates)):
                     errors.append(f"{name}/{client}: no supported manifest declared")
-                else:
-                    content = load((packages[name].relative_to(root) / manifest).as_posix())
-                    if isinstance(content, dict) and content.get("name") != name:
+                    continue
+                if isinstance(declared, list):
+                    candidates = [item for item in candidates
+                                  if (packages[name] / item).is_file() and not (packages[name] / item).is_symlink()]
+                    if not candidates:
+                        errors.append(f"{name}/{client}: declared manifest is missing")
+                        continue
+                for item in candidates:
+                    relative = (packages[name].relative_to(root) / item).as_posix()
+                    # load() returns None both on failure (already reported) and for a JSON null.
+                    reported = len(errors)
+                    content = load(relative)
+                    if len(errors) > reported:
+                        continue
+                    if not isinstance(content, dict):
+                        errors.append(f"{relative}: package manifest must be an object")
+                    elif content.get("name") != name:
                         errors.append(f"{name}/{client}: manifest name disagrees with inventory")
         if not isinstance(record.get("live_checks"), dict) or not isinstance(record.get("cloud"), dict):
             errors.append(f"{name}: keep live checks and cloud availability explicit")
@@ -320,14 +338,17 @@ def validate(root):
                 for manifest in MANIFESTS:
                     path = packages[name] / manifest
                     if path.is_file() and not path.is_symlink():
+                        reported = len(errors)
                         content = load(path.relative_to(root).as_posix())
-                        if isinstance(content, dict):
-                            check_manifest_references(root, packages[name], content, path.relative_to(root).as_posix(), errors)
-                            version = content.get("version")
-                            if not isinstance(version, str):
-                                errors.append(f"{name}: manifest version must be a string")
-                            else:
-                                versions.add(version)
+                        if len(errors) > reported:
+                            continue
+                        # Also reports manifests that are not JSON objects, including null.
+                        check_manifest_references(root, packages[name], content, path.relative_to(root).as_posix(), errors)
+                        version = content.get("version") if isinstance(content, dict) else None
+                        if not isinstance(version, str):
+                            errors.append(f"{name}: manifest version must be a string")
+                        else:
+                            versions.add(version)
                 if len(versions) != 1 or not all(isinstance(v, str) and re.fullmatch(r"\d+\.\d+\.\d+", v) for v in versions):
                     errors.append(f"{name}: local manifest versions must agree")
                 elif client == "codex" and entry.get("version") not in versions:
