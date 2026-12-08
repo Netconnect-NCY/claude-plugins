@@ -1,6 +1,10 @@
-# swarm2: one install for Swarm2 clients
+# Swarm2
 
-One install gives you:
+Install **Swarm2** from the [NetConnect marketplace](https://github.com/Netconnect-NCY/claude-plugins). Choose your client below and sign in to NetConnect once per client. In a new chat, ask Swarm2 to list your projects. This checks access without changing a project.
+
+[Claude Code](#install-in-claude-code) · [Codex](#codex--openai) · [ChatGPT](#personal-chatgpt) · [Antigravity](#antigravity)
+
+## What the plugin includes
 
 - **The Swarm2 MCP server** (`swarm2`). It logs in with NetConnect Keycloak using the pre-registered public OAuth client `swarm2-mcp` (Claude Code callback port 33418).
 - **The shared `working-with-swarm2` skill.** It tells the agent how to open a project, save decisions, submit work, resume (Claude ↔ Codex), steer, and use members, messages and Git memory.
@@ -227,28 +231,43 @@ A transient failure of a poll is retried up to 3 tries in all, pausing 1 s, then
 
 | Client | Commands | Panel / pane | Hooks / guard | Feed poll | Doctor repair hints | MCP tools |
 | --- | --- | --- | --- | --- | --- | --- |
-| Terminal CLI | registered at session start (verified in code) | unverified (the pane is registered by the plugin; its drawing per surface is unverified) | unverified (hooks and the guard are plugin code; whether this host runs them is unverified) | unverified | shown (verified: `mayRepair`) | unverified (the MCP server is declared in `plugin.json`; the host connection is read by the doctor) |
+| Terminal CLI | registered at session start (verified in code) | unverified (the pane is registered by the plugin; its drawing per surface is unverified) | unverified (hooks and the guard are plugin code; whether this host runs them is unverified) | unverified | shown (verified: `mayRepair`) | unverified (the MCP server is declared in the Claude package; the host connection is read by the doctor) |
 | Claude Desktop | unverified | unverified | unverified | unverified | shown (verified: `mayRepair`) | unverified |
 | VS Code | unverified | unverified | unverified | unverified | shown (verified: `mayRepair`) | unverified |
 | Headless (`-p` / SDK) | unverified | unverified | unverified | unverified | never shown (verified: no surface is `headless`) | unverified |
-| Portable MCP-only (Codex / OpenAI, other clients) | none: the plugin's hooks are not loaded (unverified) | none (unverified) | none (unverified) | none (unverified) | never shown (verified: not a CLI, desktop or IDE surface) | the server's `swarm_*` tools over `streamable-http` (declared in `mcp.json`; the client's own support is unverified) |
+| Codex | none | none | none | none | none | Native `.codex-plugin/plugin.json` supplies the server and skill |
+| Personal ChatGPT | none | none | none | none | none | The release ZIP supplies the server and skill. Availability depends on the account and client. |
 
 Web/mobile hosts (surface `mobile`) get no repair hints either; the other cells for them are unverified.
 
 ## Codex / OpenAI
 
-The same `plugins/swarm2` folder is also a portable Codex / OpenAI plugin: root `plugin.json` identifies the package, root `mcp.json` declares a `streamable-http` server at `https://swarm2-mcp.netconnect.ro/mcp`, and `skills/working-with-swarm2/SKILL.md` is shared with Claude Code. In Codex CLI, run `codex plugin marketplace add Netconnect-NCY/claude-plugins`, then install the swarm2 plugin from that marketplace (Plugins directory). Alternatively, install this folder through a local plugin marketplace; see the [official packaging instructions](https://developers.openai.com/plugins/build/plugins).
+In Codex, add the NetConnect marketplace and install **Swarm2**. You can also use the CLI. Skip the first command if you already have this marketplace.
 
-OAuth uses the provided public client `swarm2-mcp`, authorization code + PKCE, and **no client secret** (`tokenEndpointAuthMethod: none`). The issuer is `https://auth.netconnect.ro/auth/realms/netconnect`, with authorization and token endpoints under `/protocol/openid-connect/auth` and `/protocol/openid-connect/token`. The Claude Code pane/hooks are client-specific; the MCP connection and skill are portable. This folder's hooks do not run in Codex, so it sends no [plugin report](#plan-only-client-gate) there: on a plan_only project a non-owner Codex user needs the separately built Codex plugin that reports to the server. Live Codex/ChatGPT callback compatibility remains to be verified. When configured, the external GitHub issuer separately advertises public-client DCR through discovery metadata; the bundled connection uses the static Keycloak client.
+```sh
+codex plugin marketplace add Netconnect-NCY/claude-plugins
+codex plugin add swarm2@netconnect-claude-plugins
+codex mcp login swarm2
+```
+
+Complete the browser sign-in. Open a new chat and ask for `swarm_capabilities` and `swarm_projects`. The plugin supplies the server, public client `swarm2-mcp`, PKCE and scopes. You do not need a secret or a second MCP entry.
+
+Codex checks for marketplace updates on app server startup. To refresh now, run `codex plugin marketplace upgrade netconnect-claude-plugins`. This refreshes installed plugins from that marketplace. Open a new chat to load the tools. If tools are missing, check `codex plugin list` and `codex mcp list`, then sign in again if prompted.
+
+Codex loads `.codex-plugin/plugin.json` and the shared skill. This package runs no Claude hooks in Codex. It cannot provide the guard report required for non-owners on [plan-only projects](#plan-only-client-gate).
+
+### Personal ChatGPT
+
+Use the official release's `swarm2-openai.zip` to create or update a personal plugin. Update the existing entry for each release. The build puts the descriptors from `openai/` at the ZIP root and includes the shared skill. A personal upload has its own update and sign-in process. If ChatGPT shows only **Open in desktop app**, that account has no web connection through this listing. Verify access in the client where you intend to use it.
 
 <a id="antigravity"></a>
 
 ## Antigravity (App, `agy` CLI, IDE)
 
-The folder carries an Antigravity manifest, `.antigravity-plugin/plugin.json` (it takes precedence over the Codex `plugin.json` there), with `mcp_config.json`, `hooks.json` and `scripts/` at the plugin root. The Claude Code and Codex files stay as they are; Antigravity ignores them.
+Antigravity reads `.antigravity-plugin/plugin.json`, `mcp_config.json` and its own hooks.
 
-- **Install.** Antigravity App or IDE: open **Customizations → Plugins** and install `swarm2` from a marketplace or a local folder. `agy` CLI: `agy plugin install <plugin folder or repository URL>`, then `agy plugin list` to check that it is enabled. A standalone Antigravity-only package is published to `Netconnect-NCY/swarm2-plugin` once its distribution runs (see `docs/clients/antigravity-plugin.md` in the source repository); there is no marketplace listing or deep link yet.
-- **Sign in.** `mcp_config.json` names `https://swarm2-mcp.netconnect.ro/mcp` with the public OAuth client `swarm2-mcp` (no client secret, nothing to fill in). Authenticate through **Customizations → MCP Servers → swarm2**; the browser completes NetConnect Keycloak SSO. Antigravity's OAuth callbacks are not yet confirmed as registered for `swarm2-mcp`, so sign-in may be refused until they are.
+- **Install or update** with `agy plugin install https://github.com/Netconnect-NCY/swarm2-plugin`. Check `agy plugin list`. In the app or IDE, open **Customizations → Plugins** and select the plugin folder.
+- **Sign in.** `mcp_config.json` names `https://swarm2-mcp.netconnect.ro/mcp` with the public OAuth client `swarm2-mcp` (no client secret, nothing to fill in). Authenticate through **Customizations → MCP Servers → swarm2**; the browser completes NetConnect Keycloak SSO. Sign-in requires the exact Google callback to be registered. Verify it by listing your projects after sign-in.
 - **Guard.** Before `write_file`, `edit_file`, `write_to_file`, `replace_file_content`, `multi_replace_file_content` and `run_command`, `node ./scripts/agy-guard.mjs` answers allow or deny. A write into a checkout with `.swarm2/project.yaml`, or one whose git remote is a Swarm2 project, is denied with the Swarm2 message; read-only commands and repositories that are not Swarm2 projects stay usable. `SWARM2_LOCAL_EDITS=1` lifts the guard only where the control feed confirms the project's policy: a plan-only project for a non-owner, a project whose policy the feed leaves unknown, or a marked checkout without a fresh feed stays guarded.
 - **Status token (optional).** Put a read-only `s2s_` status token in `SWARM2_STATUS_TOKEN`, or in the file `status-token` in the plugin data folder (`$PLUGIN_DATA`, else `~/.gemini/antigravity/plugin_data/swarm2`). With it the guard reads the control feed (cached for two minutes per conversation in that folder, never in a repository) and the session-start hook reports `client antigravity`, the plugin version and whether the guard is on. Neither script prints the token; both always answer, within seconds, even when Swarm2 is unreachable.
 - **No slash commands are assumed.** `/swarm2`, `/swarm2-local`, `/swarm2-token` and the pane are Claude Code features; in Antigravity use the MCP tools and the skill.

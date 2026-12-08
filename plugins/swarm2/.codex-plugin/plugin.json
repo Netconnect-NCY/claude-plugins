@@ -1,0 +1,42 @@
+{
+  "name": "swarm2",
+  "version": "0.6.314",
+  "description": "Swarm2 MCP with Keycloak OAuth and the working-with-swarm2 skill for planning, delegating and following remote coding work.",
+  "author": {
+    "name": "Netconnect-NCY",
+    "url": "https://swarm2-mcp.netconnect.ro/"
+  },
+  "homepage": "https://swarm2-mcp.netconnect.ro/",
+  "repository": "https://github.com/Netconnect-NCY/claude-plugins",
+  "license": "UNLICENSED",
+  "keywords": [
+    "swarm2",
+    "mcp",
+    "keycloak",
+    "coding",
+    "agents",
+    "delegation"
+  ],
+  "skills": "./skills/",
+  "mcpServers": {
+    "swarm2": {
+      "url": "https://swarm2-mcp.netconnect.ro/mcp",
+      "oauth": {
+        "client_id": "swarm2-mcp"
+      },
+      "scopes": [
+        "openid",
+        "offline_access",
+        "swarm2.read",
+        "swarm2.write"
+      ]
+    }
+  },
+  "interface": {
+    "displayName": "Swarm2",
+    "shortDescription": "Plan, delegate and follow remote coding work with Keycloak SSO",
+    "developerName": "Netconnect",
+    "category": "Productivity",
+    "websiteURL": "https://swarm2-mcp.netconnect.ro/"
+  }
+}
