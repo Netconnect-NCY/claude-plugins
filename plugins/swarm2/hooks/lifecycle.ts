@@ -1,5 +1,5 @@
 import { elapsed } from './ci'
-import type { LifecycleStage, Run, RunDeploy, RunLifecycle } from '../types'
+import type { LifecycleStage, Run, RunDeploy, RunLifecycle, RunMergeSteps } from '../types'
 
 // A run's whole lifecycle in the pane (the control feed's Run.lifecycle / Run.deploy, docs/contracts/control-feed.d.ts): one primary line
 //   ⚙ coding ▰▰▱▱▱▱▱▱ · claude-sonnet-4-5, attempt 2/3, 3 workers · 4m12s
@@ -65,7 +65,52 @@ export function parseLifecycle(value: unknown): RunLifecycle | undefined {
   const detail = text(v?.detail, 300)
   if (!v || !stage || !detail) return undefined
   const next = text(v.next, 300)
-  return { stage, detail, since: time(v.since), ...(next ? { next } : {}) }
+  const mergeSteps = parseMergeSteps(v.mergeSteps)
+  return { stage, detail, since: time(v.since), ...(next ? { next } : {}), ...(mergeSteps ? { mergeSteps } : {}) }
+}
+
+const MERGE_STEPS: readonly RunMergeSteps['step'][] = ['refresh_requested', 'ci_queued', 'ci_running', 'ci_passed', 'ci_failed', 'merged']
+const posInt = (v: unknown): number | undefined => (typeof v === 'number' && Number.isInteger(v) && v > 0 ? v : undefined)
+
+/** A well-formed Run.lifecycle.mergeSteps, else undefined (an older server omits it). */
+export function parseMergeSteps(value: unknown): RunMergeSteps | undefined {
+  const v = record(value)
+  const step = MERGE_STEPS.find(s => s === v?.step)
+  if (!v || !step) return undefined
+  const shards = record(v.shards)
+  const done = shards && typeof shards.done === 'number' && Number.isInteger(shards.done) && shards.done >= 0 ? shards.done : null
+  const total = shards && typeof shards.total === 'number' && Number.isInteger(shards.total) && shards.total >= 0 ? shards.total : null
+  const head = typeof v.head === 'string' && /^[0-9a-f]{7}$/.test(v.head) ? v.head : undefined
+  const refreshes = posInt(v.refreshes)
+  const pr = posInt(v.pr)
+  const blocker = text(v.blocker, 120)
+  return {
+    step, ...(v.updated === true ? { updated: true } : {}), ...(head ? { head } : {}), ...(refreshes && refreshes > 1 ? { refreshes } : {}),
+    ...(v.runner === 'github' || v.runner === 'verifier' ? { runner: v.runner } : {}),
+    ...(done !== null && total !== null && done <= total ? { shards: { done, total } } : {}), ...(pr ? { pr } : {}), ...(blocker ? { blocker } : {}),
+    since: time(v.since),
+  }
+}
+
+/** The merge sub-steps as one phrase, e.g. "updated from main (abc1234) · CI queued: waiting for pod slots":
+ *   waiting: main moved, updating branch from main
+ *   CI on updated branch 6/16 shards · CI passed · merging pull request #872 · merged abc1234 · deploying */
+export function formatMergeSteps(m: RunMergeSteps): string {
+  const times = m.refreshes ? ` ${m.refreshes}x` : ''
+  const updated = m.updated ? `updated from main${times}${m.head ? ` (${m.head})` : ''}` : null
+  const onBranch = m.updated ? 'CI on updated branch' : 'CI'
+  const where = m.runner === 'verifier' ? 'waiting for pod slots' : m.runner === 'github' ? 'waiting for a GitHub runner' : 'waiting for a runner'
+  switch (m.step) {
+    case 'refresh_requested': return `waiting: main moved, updating branch from main${times}`
+    case 'ci_queued': return [updated, `CI queued: ${where}`].filter(Boolean).join(' · ')
+    case 'ci_running': {
+      const shards = m.shards ? ` ${m.shards.done}/${m.shards.total} shards` : m.runner === 'github' ? ' running' : ''
+      return [m.updated ? null : updated, `${onBranch}${shards}`].filter(Boolean).join(' · ')
+    }
+    case 'ci_passed': return [updated, `CI passed · merging pull request${m.pr ? ` #${m.pr}` : ''}`].filter(Boolean).join(' · ')
+    case 'ci_failed': return `blocked: ${m.blocker ?? 'CI did not pass'}`
+    case 'merged': return `merged${m.head ? ` ${m.head}` : ''} · deploying`
+  }
 }
 
 /** Run.deploy.release (docs/contracts/control-feed.d.ts RunRelease): the release observation; older servers omit it. */
@@ -158,6 +203,14 @@ export function lifecycleLine(r: Pick<Run, 'lifecycle'>, now = Date.now()): Life
   const l = parseLifecycle(r.lifecycle)
   if (!l) return null
   const look = LOOK[l.stage]
+  const m = l.mergeSteps
+  // The merge sub-steps replace the opaque stage detail: "⤵ merging · CI on updated branch 6/16 shards · 2m10s"
+  if (m) {
+    const at = m.since ?? l.since
+    const head = LOOK.merging // whatever the stage (ci, in_train, merged…), a merge sub-step is a merge step
+    return { text: [`${head.icon} ${head.label}`, formatMergeSteps(m), at ? elapsed(now - Date.parse(at)) : null].filter(Boolean).join(' · '),
+      color: m.step === 'ci_failed' ? 'red' : head.color, next: l.next ?? null }
+  }
   const bar = progressBar(l.stage)
   const since = l.since ? elapsed(now - Date.parse(l.since)) : null
   return { text: [`${look.icon} ${look.label}${bar ? ` ${bar}` : ''}`, l.detail, since].filter(Boolean).join(' · '), color: look.color, next: l.next ?? null }

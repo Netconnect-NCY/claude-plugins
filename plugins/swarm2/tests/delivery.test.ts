@@ -76,3 +76,26 @@ test('a feed from an older server, without the DELIVERY fields, still renders th
   expect(deliveryRow(dep({ status: 'failed', phase: 'failed', reason: 'timeout' }), NOW, true).text).toBe('Netconnect-NCY/swarm2-mcp → prod failed · timeout')
   expect(deliverySection([old], NOW).header).toBeNull()
 })
+
+test('superseded and cancelled deploys are settled: dim bullet, no spinner, plain words', () => {
+  const liveWith = live({ pr_number: 886, merge_sha: 'b'.repeat(40), finished_at: at(3, 55), carried: { count: 1, pr_numbers: [863] } })
+  const dup = dep({ status: 'superseded', phase: 'done', reason: 'already_live', pr_number: 886, merge_sha: 'b'.repeat(40), started_at: at(3, 55) })
+  expect(deliveryRow(dup, NOW, false, [dup])).toEqual({ mark: '•', color: undefined, dim: true,
+    text: '03:55 #886 · duplicate record, already live (03:55)' })
+  const older = dep({ status: 'superseded', phase: 'done', pr_number: 863, merge_sha: 'c'.repeat(40), started_at: at(3, 36) })
+  expect(deliveryRow(older, NOW, false, [older, liveWith])).toMatchObject({ mark: '•', dim: true,
+    text: '03:36 #863 · went live with #886 at 03:55' })
+  const cancelled = { ...older, status: 'cancelled' }
+  expect(deliveryRow(cancelled, NOW, false, [cancelled, liveWith]).text).toBe('03:36 #863 · went live with #886 at 03:55')
+  expect(deliveryRow(older, NOW, false, [older]).text).toBe('03:36 #863 · superseded')
+  expect(deliveryRow(cancelled, NOW, false, [cancelled])).toMatchObject({ mark: '•', text: '03:36 #863 · cancelled' })
+})
+
+test('a duplicate already_live record is hidden when the same change has a succeeded row; running rows keep the spinner', () => {
+  const ok = live({ pr_number: 886, merge_sha: 'b'.repeat(40), finished_at: at(3, 55) })
+  const dup = dep({ status: 'superseded', reason: 'already_live', pr_number: 886, merge_sha: 'b'.repeat(40), started_at: at(3, 55) })
+  expect(deliverySection([ok, dup], NOW).rows).toHaveLength(1)
+  expect(deliverySection([dup], NOW).rows).toHaveLength(1)
+  expect(deliveryRow(dep({ status: 'deploying', phase: 'verifying', pr_number: 907, started_at: at(0, 51) }), NOW, false))
+    .toMatchObject({ mark: null, color: 'yellow', text: '00:51 #907 · verifying 2m' })
+})

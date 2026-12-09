@@ -135,6 +135,11 @@ The pane polls `GET <baseUrl>/me/control` with `Authorization: Bearer <statusTok
   <link>`, `starts when run 4dfe12ab releases its paths`, `auto-deploy to dev after merge`). Finished runs whose PR, CI, merge
   train, merge or deploy still moves, or that need attention, are all listed first, so a merged run stays in sight until its deploy
   settles.
+  While a merge is in flight, a server that also sends `runs[].lifecycle.mergeSteps` replaces the opaque merging line with its
+  sub-steps: `⤵ merging · waiting: main moved, updating branch from main`, `⤵ merging · updated from main (abc1234) · CI queued:
+  waiting for pod slots · 1m`, `⤵ merging · CI on updated branch 6/16 shards · 2m10s`, `⤵ merging · CI passed · merging pull request
+  #872`, `⤵ merging · merged abc1234 · deploying` (then the deploy stage). More than one branch update reads `updated from main 2x`; a
+  blocker reads `blocked: CI failed (2 shards)`. Older servers draw the line as before.
 - **CI:** Swarm2's CI machinery (control feed `ci_overview`, [CONTROL_FEED.md](../../docs/CONTROL_FEED.md#ci-overview-ci_overview)), a
   collapsible section (press `▾ CI` to fold it to its summary lines). The header: pod slots used of the organisation run limit,
   shard pods running (and starting), test processes per shard (`GATE_PROCS` of the test command, else the gate script's default 8)

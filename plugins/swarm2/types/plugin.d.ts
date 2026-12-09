@@ -156,6 +156,24 @@ export type RunLifecycle = {
   since: string | null
   /** what happens next or what blocks it: "auto-deploy to dev after merge", "awaiting owner approval: <url>"; absent when nothing to say */
   next?: string
+  /** the sub-steps of a merge in flight (branch update from main, CI of the updated head, merging); absent on older servers and outside a merge */
+  mergeSteps?: RunMergeSteps
+}
+
+/** The sub-steps of a merge in flight (src/control/schema.ts runMergeStepsSchema). */
+export type RunMergeSteps = {
+  step: 'refresh_requested' | 'ci_queued' | 'ci_running' | 'ci_passed' | 'ci_failed' | 'merged'
+  /** the branch was updated from main; head: its new short sha */
+  updated?: boolean
+  head?: string
+  /** branch updates, only when more than one */
+  refreshes?: number
+  runner?: 'github' | 'verifier'
+  shards?: { done: number; total: number }
+  pr?: number
+  /** why the merge cannot go on, in plain words */
+  blocker?: string
+  since?: string | null
 }
 
 /** The latest deployment containing the run's merge commit (a merge-train member's merge is its batch's), or requested for the run

@@ -1,9 +1,17 @@
 # Changelog
 
-## 0.6.334
+## 0.6.335
 
 - Versions and the changelog are assembled at publication: each change adds a `changes/<slug>.md` fragment, and the
   publisher stamps the next version (latest published or source, patch + 1) and the folded changelog into the staged package.
+- The Swarm2 pane now shows the merge sub-steps of a run while it is merging.
+
+## 0.6.4
+
+- The DELIVERY section treats `superseded` and `cancelled` deployments as settled: a dim `•`, no spinner, plain words. A duplicate
+  `already_live` record reads "duplicate record, already live (HH:MM)" and is hidden when the same change has a succeeded row; a
+  deploy replaced by a newer one reads "went live with #N at HH:MM" (found from the later succeeded row's merge or carried PRs), else
+  `superseded` / `cancelled`. Running deploys keep the spinner with their phase.
 
 ## 0.6.3
 

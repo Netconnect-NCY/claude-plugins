@@ -5,7 +5,7 @@ import { deploymentPhase, observationLabel, oneLine } from './toasts'
 // passes the feed's deployments and the clock. A feed from an older server (no DELIVERY fields) keeps the old row text.
 
 export const DELIVERY_ROWS = 10
-const DONE = new Set(['succeeded', 'failed', 'cancelled'])
+const DONE = new Set(['succeeded', 'failed', 'cancelled', 'superseded'])
 const DAY = 86_400_000
 
 export type DeliveryRow = {
@@ -73,17 +73,38 @@ function how(d: Deployment): string | null {
   return null
 }
 
-/** Why a skipped or failed deploy did not go live; a replaced revision_mismatch failure names when its successor went live. */
-function why(d: Deployment, now: number): string | null {
+const sameChange = (a: Deployment, b: Deployment) => a.repo === b.repo
+  && ((a.pr_number !== undefined && a.pr_number === b.pr_number) || (!!a.merge_sha && a.merge_sha === b.merge_sha))
+
+/** The later succeeded deploy that carried this deploy's merge: same merge, or listing its PR among the merges it carried. */
+function successor(d: Deployment, all: readonly Deployment[]): Deployment | undefined {
+  const from = time(d.started_at ?? d.updated_at) ?? 0
+  return all.filter(o => o !== d && o.status === 'succeeded' && o.repo === d.repo && o.target === d.target
+    && (time(o.finished_at ?? o.updated_at) ?? 0) >= from
+    && ((!!d.merge_sha && o.merge_sha === d.merge_sha) || (d.pr_number !== undefined && !!o.carried?.pr_numbers.includes(d.pr_number))))
+    .sort((a, b) => (time(a.finished_at ?? a.updated_at) ?? 0) - (time(b.finished_at ?? b.updated_at) ?? 0))[0]
+}
+
+const duplicate = (d: Deployment) => d.status === 'superseded' && d.reason === 'already_live'
+
+/** Why a skipped, superseded or failed deploy did not go live; a replaced revision_mismatch failure names when its successor went live. */
+function why(d: Deployment, now: number, all: readonly Deployment[]): string | null {
+  if (d.status === 'superseded' || d.status === 'cancelled') {
+    const twin = all.find(o => o !== d && o.status === 'succeeded' && sameChange(d, o))
+    if (duplicate(d)) return `duplicate record, already live (${stamp(twin?.finished_at ?? d.finished_at ?? d.started_at ?? d.updated_at, now)})`
+    const next = successor(d, all)
+    if (next) return `went live with ${next.pr_number ? `#${next.pr_number}` : (next.merge_sha ?? '').slice(0, 8) || 'a newer deploy'} at ${stamp(next.finished_at ?? next.updated_at, now)}`
+    if (d.status === 'superseded') return d.reason_text ?? 'superseded'
+  }
   if (d.status === 'failed' && d.replaced_live_at) return `replaced by a newer deploy (its code went live at ${stamp(d.replaced_live_at, now)})`
   if (d.reason_text) return d.reason_text
-  if (d.status === 'cancelled') return 'skipped'
+  if (d.status === 'cancelled') return 'cancelled'
   if (d.status === 'failed') return d.reason ? `failed: ${oneLine(d.reason, 120)}` : 'failed'
   return null
 }
 
 /** One DELIVERY row: `✓ 00:45 #849 Finish NCI deployment observability · merged 00:37 → live 8m · direct · +2 carried (#846, #787)`. */
-export function deliveryRow(d: Deployment, now: number, withRepo: boolean): DeliveryRow {
+export function deliveryRow(d: Deployment, now: number, withRepo: boolean, all: readonly Deployment[] = []): DeliveryRow {
   if (!enriched(d)) return legacyRow(d, now)
   const done = DONE.has(d.status)
   const at = d.status === 'succeeded' ? d.finished_at ?? d.updated_at : d.started_at ?? d.updated_at
@@ -100,7 +121,7 @@ export function deliveryRow(d: Deployment, now: number, withRepo: boolean): Deli
     if (via) parts.push(via)
     if (d.carried && d.carried.count > 0) parts.push(`+${d.carried.count} carried (${prs(d.carried.pr_numbers, d.carried.count)})`)
   } else if (done) {
-    const reason = why(d, now)
+    const reason = why(d, now, all)
     if (reason) parts.push(reason)
   } else {
     const since = time(d.started_at ?? d.updated_at)
@@ -110,7 +131,7 @@ export function deliveryRow(d: Deployment, now: number, withRepo: boolean): Deli
   return {
     mark: d.status === 'succeeded' ? '✓' : d.status === 'failed' ? '✗' : done ? '•' : null,
     color: d.status === 'succeeded' ? 'green' : d.status === 'failed' ? 'red' : done ? undefined : 'yellow',
-    dim: d.status === 'cancelled',
+    dim: d.status === 'cancelled' || d.status === 'superseded',
     text: parts.join(' · '),
   }
 }
@@ -143,14 +164,16 @@ export function deliverySummary(deployments: readonly Deployment[], now: number)
 /** The whole section: newest first, at most DELIVERY_ROWS rows plus a count of the rest; the repository named once as a group
  * header when every row is the same one, else (short) on each row. */
 export function deliverySection(deployments: readonly Deployment[], now: number, max = DELIVERY_ROWS): DeliverySection {
-  const sorted = [...deployments].sort((a, b) =>
+  // a duplicate already_live record adds nothing when the same change has a succeeded row
+  const shown = deployments.filter(d => !(duplicate(d) && deployments.some(o => o.status === 'succeeded' && sameChange(d, o))))
+  const sorted = [...shown].sort((a, b) =>
     (time(b.finished_at ?? b.started_at ?? b.updated_at) ?? 0) - (time(a.finished_at ?? a.started_at ?? a.updated_at) ?? 0))
   const repos = new Set(sorted.map(d => d.repo))
   const one = repos.size === 1 && sorted.some(enriched)
   return {
     summary: deliverySummary(sorted, now),
     header: one ? sorted[0]!.repo : null,
-    rows: sorted.slice(0, max).map(d => deliveryRow(d, now, !one)),
+    rows: sorted.slice(0, max).map(d => deliveryRow(d, now, !one, deployments)),
     more: Math.max(0, sorted.length - max),
   }
 }
