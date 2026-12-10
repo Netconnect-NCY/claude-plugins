@@ -14,6 +14,8 @@ Install **Swarm2** from the [NetConnect marketplace](https://github.com/Netconne
 
 ## Install in Claude Code
 
+These commands are for Claude Code only; Codex has its own steps (see [Codex / OpenAI](#codex--openai)).
+
 Run these commands in Claude Code:
 
 ```text
@@ -23,9 +25,9 @@ Run these commands in Claude Code:
 
 Already installed? `/plugin update swarm2` fetches the current version (needed for [plan-only projects](#plan-only-client-gate)).
 
-Plugin **0.6.x** targets `https://swarm2-mcp.netconnect.ro`, the only deployed environment. Service dev was decommissioned on 2026-11-08. Its `baseUrl` setting supplies `${user_config.baseUrl}/mcp` and the pane URL. Target repositories still support dev/prod deployment APIs.
+The plugin targets `https://swarm2-mcp.netconnect.ro` by default. Its `baseUrl` setting supplies `${user_config.baseUrl}/mcp` and the pane URL. Target repositories can still use dev/prod deployment APIs.
 
-**Keep it updated automatically.** Claude Code turns auto-update OFF by default for third-party marketplaces such as `netconnect`, so a new plugin version is not installed until you update it. Turn it on once: `/plugin` → **Marketplaces** → `netconnect` → **Enable auto-update** (Claude Code then checks a few minutes after a session starts and asks for `/reload-plugins`). Update now with `claude plugin update swarm2@netconnect`. Every catalog sync publishes a higher version (latest published patch + 1, stamped at publication), and the pane footer shows the version you run. Repositories can turn it on for everyone who opens them with `extraKnownMarketplaces.netconnect.autoUpdate: true` in `.claude/settings.json` (as this repository does).
+**Keep it updated automatically.** Claude Code turns auto-update OFF by default for third-party marketplaces such as `netconnect`, so a new plugin version is not installed until you update it. Turn it on once: `/plugin` → **Marketplaces** → `netconnect` → **Enable auto-update** (Claude Code then checks a few minutes after a session starts and asks for `/reload-plugins`). Update now with `claude plugin update swarm2@netconnect`. Every catalog sync publishes a higher version (latest published patch + 1, stamped at publication), and the pane footer shows the version you run. Repositories can turn it on for everyone who opens them with `extraKnownMarketplaces.netconnect.autoUpdate: true` in `.claude/settings.json`.
 
 
 If the marketplace is unavailable, add the MCP server manually instead:
@@ -50,7 +52,7 @@ The MCP server sends initialize `instructions` directing clients through `swarm_
 
 ## The rule and the local-edit guard
 
-Owner decision (2026-11-10): code for Swarm2 projects is written only by Swarm2, on the server. Your connected AI plans, reads, reviews and gives instructions:
+Code for Swarm2 projects is written only by Swarm2, on the server. Your connected AI plans, reads, reviews and gives instructions:
 
 **Plan locally → swarm_plan_propose; implement only via Swarm2 runs (swarm_task_submit); review and steer.**
 
@@ -91,9 +93,9 @@ What you need as a non-owner member of a plan_only project:
 
 ## Work protocol
 
-After opening the project, call `swarm_context_search` / `swarm_context_get` before planning and `swarm_code_map({repo,ref?,query?})` for bounded, read-only orientation at a resolved base SHA. For definitions, references, callers, symbol search and file outlines prefer `swarm_code_definition`, `swarm_code_references`, `swarm_code_callers`, `swarm_code_symbols` and `swarm_code_outline` (cache-only; `not_indexed`/`index_unavailable` start no work, fall back to the map or grep; see docs/CODE_NAV.md). Save decisions during work with `swarm_memory_propose` (`type:"decision"`). Check active claims, submit narrow authorized paths with a real acceptance command, and preserve exact head/verifier/test evidence in a checkpoint. Success, PR publication, merge and deployment are separate outcomes.
+After opening the project, call `swarm_context_search` / `swarm_context_get` before planning and `swarm_code_map({repo,ref?,query?})` for bounded, read-only orientation at a resolved base SHA. For definitions, references, callers, symbol search and file outlines prefer `swarm_code_definition`, `swarm_code_references`, `swarm_code_callers`, `swarm_code_symbols` and `swarm_code_outline` (cache-only; `not_indexed`/`index_unavailable` start no work, fall back to the map or grep). Save decisions during work with `swarm_memory_propose` (`type:"decision"`). Check active claims, submit narrow authorized paths with a real acceptance command, and preserve exact head/verifier/test evidence in a checkpoint. Success, PR publication, merge and deployment are separate outcomes.
 
-**CI and merge (all clients):** **CI/CD for this repo goes through Swarm2: swarm_ci_run (full) on the exact head, then merge via Swarm2, then swarm_deploy_request.** Do not run the full suite locally by default; call `swarm_ci_run({repo,ref,suite:"full",idempotency_key})` and read `swarm_ci_status({ci_run_id})`. Before merging, bring the branch up to date with the default branch and run full CI on runners on that exact head. Judge failures by `new_failures` against the default branch, not raw failures. Merge only with passing evidence (the gate refuses `ci_evidence_missing` / `ci_failed`; a pass sets the optional, informational `swarm2/ci-full` commit status; anyone merging outside Swarm2 does so at their own responsibility). When `swarm_ci_run`/`swarm_ci_status` fail (`ci_unavailable` with a reason) you MAY run tests locally as a fallback for development feedback only, and MUST tell the human (1) that runner CI is unavailable, with the exact error, (2) that you ran tests locally, with which command and result, (3) that local results are NOT merge evidence; the merge still waits for runner CI or the owner's audited emergency bypass. `swarm_merge_record` with `emergency_bypass` is owner-only and audited. Deploy with `swarm_deploy_request`. See docs/TOOLS.md.
+**CI and merge (all clients):** **CI/CD for this repo goes through Swarm2: swarm_ci_run (full) on the exact head, then merge via Swarm2, then swarm_deploy_request.** Do not run the full suite locally by default; call `swarm_ci_run({repo,ref,suite:"full",idempotency_key})` and read `swarm_ci_status({ci_run_id})`. Before merging, bring the branch up to date with the default branch and run full CI on runners on that exact head. Judge failures by `new_failures` against the default branch, not raw failures. Merge only with passing evidence (the gate refuses `ci_evidence_missing` / `ci_failed`; a pass sets the optional, informational `swarm2/ci-full` commit status; anyone merging outside Swarm2 does so at their own responsibility). When `swarm_ci_run`/`swarm_ci_status` fail (`ci_unavailable` with a reason) you MAY run tests locally as a fallback for development feedback only, and MUST tell the human (1) that runner CI is unavailable, with the exact error, (2) that you ran tests locally, with which command and result, (3) that local results are NOT merge evidence; the merge still waits for runner CI or the owner's audited emergency bypass. `swarm_merge_record` with `emergency_bypass` is owner-only and audited. Deploy with `swarm_deploy_request`.
 
 Default roles are viewer (reads), developer (plans/memory/own runs/PRs), maintainer (also scope approval/merge/deploy requests), owner (also settings/members/targets/production approval). Effective overrides, non-owner `branch_scope` and private-run visibility still apply.
 
@@ -103,7 +105,7 @@ The routing catalog selects provider/model/effort by difficulty and cost with bo
 
 Owners inspect `swarm_deploy_targets_get` / `swarm_deploy_targets_discover`; singular `swarm_deploy_target_set` configures a target. Review `swarm_project_setup_plan` before `swarm_project_setup_apply`. Production target changes need a fresh-login owner's confirmation URL; every production deploy request separately needs owner approval. Org owners/admins use `swarm_org_secret_link({kind:"bunnyshell"})` for secret intake in the browser. Never paste keys in chat.
 
-See the [skill](skills/working-with-swarm2/SKILL.md) for exact procedures and [client guides](../../docs/clients/generic-mcp.md) for authentication/acceptance. A configured repository denylist returns `forbidden_repo`; there is no fixed ban on Swarm2 repositories.
+See the [skill](skills/working-with-swarm2/SKILL.md) for exact procedures, including per-client connection and authentication steps. A configured repository denylist returns `forbidden_repo`; there is no fixed ban on Swarm2 repositories.
 
 ## Control pane and commands
 
@@ -140,10 +142,10 @@ The pane polls `GET <baseUrl>/me/control` with `Authorization: Bearer <statusTok
   waiting for pod slots · 1m`, `⤵ merging · CI on updated branch 6/16 shards · 2m10s`, `⤵ merging · CI passed · merging pull request
   #872`, `⤵ merging · merged abc1234 · deploying` (then the deploy stage). More than one branch update reads `updated from main 2x`; a
   blocker reads `blocked: CI failed (2 shards)`. Older servers draw the line as before.
-- **CI:** Swarm2's CI machinery (control feed `ci_overview`, [CONTROL_FEED.md](../../docs/CONTROL_FEED.md#ci-overview-ci_overview)), a
+- **CI:** Swarm2's CI machinery (control feed `ci_overview`), a
   collapsible section (press `▾ CI` to fold it to its summary lines). The header: pod slots used of the organisation run limit,
   shard pods running (and starting), test processes per shard (`GATE_PROCS` of the test command, else the gate script's default 8)
-  and the organisation's shard limit. Then one line per active verifier job of the projects you can view (`swarm2-mcp #561 a1b2c3d
+  and the organisation's shard limit. Then one line per active verifier job of the projects you can view (`example-project #561 a1b2c3d
   12/16 shards ✓11 ✗1  1m40s (slowest 1m32s)`, or `queued 40s (wants 8 shard pods · 0 slots free)`) with its pods' CPU and memory
   under it, `+N more` / `N in projects you cannot view`, and the last 24 hours (`24h: 37 runs · p50 3m10s · p90 5m20s · 92% pass ·
   shard avg 1m30s · CPU/run …`). A separate line covers the GitHub Actions runs Swarm2 dispatched (`GitHub CI (dispatched by Swarm2;
@@ -191,10 +193,10 @@ shows runs only.
 
 ## `/swarm2-doctor`: what the plugin can see about itself
 
-`/swarm2-doctor` prints one plain-text report (`hooks/doctor.ts`, tests in `test/plugin/doctor.test.ts`):
+`/swarm2-doctor` prints one plain-text report (`hooks/doctor.ts`):
 
 - **Header lines:** host version and surface, plugin / package / skill names and versions, service URL and profile, the status token as `set (redacted)` or `not set`, MCP server state (`connected` or `not connected (<reason>)`), mod state (commands registered, panel `open` / `open (not placed)` / `closed`, guard `on` / `off`, with `SWARM2_LOCAL_EDITS` named when it is the override), the age of the last successful feed poll (`never this session` before the first), and the age of the last acknowledged plugin report (`none this session`).
-- **Poll diagnostics** (`hooks/diagnostics.ts`, kept in memory only, tests in `test/plugin/diagnostics.test.ts` and `tests/startup.test.tsx`):
+- **Poll diagnostics** (`hooks/diagnostics.ts`, kept in memory only):
   - `Poll loop:` `running (timer active)` or `not running (no timer; run /swarm2)`, and `poll in flight for N s` / `no poll in flight`.
   - `Attempts:` total attempts, consecutive failures, and how long ago the plugin loaded.
   - `Last attempt:` its age, outcome (`ok`, `final`, `transient`) and duration, each request (`/me/control`, `/me/runs/status`) as `HTTP <status> in <ms> ms`, `timeout after 20 s` or an error class (`network`, `dns`, `tls`, `timeout`, `abort`, `json_parse`, `schema`) with a short redacted message, and the token candidate used as `token #<n> (configured|stored)`: an index and a source only, never the token or any part of it.
@@ -232,7 +234,7 @@ A transient failure of a poll is retried up to 3 tries in all, pausing 1 s, then
 
 ## Client capability matrix
 
-"Verified" means the cell follows from this plugin's code (`hooks/doctor.ts` surfaces: `terminal` → CLI, `desktop`, `vscode` → IDE, `mobile` → web, none → headless) or from the host types vendored in `types/vendor/claude-code.d.ts`. The `@anthropic-ai` packages are not installed here, so nothing was checked against them. Anything not shown by either is `unverified`: no host behaviour is assumed.
+"Verified" means the cell follows from this plugin's code (`hooks/doctor.ts` surfaces: `terminal` → CLI, `desktop`, `vscode` → IDE, `mobile` → web, none → headless) or from the host types the plugin was built against; nothing was checked against a live host. Anything not shown by either is `unverified`: no host behaviour is assumed.
 
 | Client | Commands | Panel / pane | Hooks / guard | Feed poll | Doctor repair hints | MCP tools |
 | --- | --- | --- | --- | --- | --- | --- |
@@ -259,7 +261,7 @@ Complete the browser sign-in. Open a new chat and ask for `swarm_capabilities` a
 
 Codex checks for marketplace updates on app server startup. To refresh now, run `codex plugin marketplace upgrade netconnect-claude-plugins`. This refreshes installed plugins from that marketplace. Open a new chat to load the tools. If tools are missing, check `codex plugin list` and `codex mcp list`, then sign in again if prompted.
 
-Codex loads `.codex-plugin/plugin.json` and the shared skill. This package runs no Claude hooks in Codex. It cannot provide the guard report required for non-owners on [plan-only projects](#plan-only-client-gate).
+Codex loads `.codex-plugin/plugin.json` and the shared skill. This package runs no Claude hooks in Codex. It cannot provide the guard report required for non-owners on [plan-only projects](#plan-only-client-gate). Codex sign-in is not verified live here, and ChatGPT sign-in has only partial live evidence (one owner account, web); an installed package does not prove a working connection, stored credentials or access to any project.
 
 ### Personal ChatGPT
 
@@ -283,9 +285,9 @@ The hook scripts are generated: `bun scripts/build-antigravity-plugin.ts` bundle
 
 ## Publishing
 
-This plugin is published to the public catalog [Netconnect-NCY/claude-plugins](https://github.com/Netconnect-NCY/claude-plugins) at `plugins/swarm2`. It is maintained in the Swarm2 source repository and copied into the catalog automatically whenever it changes there; changes made directly in the catalog copy are overwritten.
+This plugin is published to the public catalog [Netconnect-NCY/claude-plugins](https://github.com/Netconnect-NCY/claude-plugins) at `plugins/swarm2`. It is generated from its source and copied into the catalog automatically; changes made directly in the catalog copy are overwritten.
 
-Quota waits appear under NEEDS YOU and as a paused “waiting for quota” run, with the earliest automatic retry when known. An account's “quota cooldown” window shows when it becomes eligible again, without inventing a remaining balance. The scheduler resumes eligible work automatically; updating the credentials owner's account can permit an earlier retry. Explicit providers stay pinned and the organisation pool is used only when already enabled and authorized. The default maximum wait is 24 hours (`SWARM2_QUOTA_MAX_WAIT_SECONDS`); expiry fails with `quota_exhausted`. See `docs/QUOTA_FAILOVER.md` in the source repository for continuation and visibility rules.
+Quota waits appear under NEEDS YOU and as a paused “waiting for quota” run, with the earliest automatic retry when known. An account's “quota cooldown” window shows when it becomes eligible again, without inventing a remaining balance. The scheduler resumes eligible work automatically; updating the credentials owner's account can permit an earlier retry. Explicit providers stay pinned and the organisation pool is used only when already enabled and authorized. The default maximum wait is 24 hours (`SWARM2_QUOTA_MAX_WAIT_SECONDS`); expiry fails with `quota_exhausted`. Quota retries keep the run's accepted portable checkpoints and handoffs; they do not transfer hidden model reasoning or guarantee a native provider session continues. Retry timing and quota attention follow run-detail visibility: the requester, the credentials owner, or a run explicitly shared within an authorized project; other members get no retry timestamp for a private run.
 
 Code map refs are cache-only: full commit SHA or a unique cached hex prefix of at least 7 characters. Omit `ref` for the most recently built/used cached map, which may differ from the current branch head. Branch/tag names are refused. `status:not_cached` means no usable cached map exists; `status:withheld` means safety checks could not pass. Neither starts work. Maps are built at run startup; retain the returned `sha`. Queries match any of at most eight whitespace-separated terms on paths/symbol names (case-insensitive, 200 characters maximum). Map text is capped at 24 KiB, and the complete MCP result at 64 KiB; `truncated` reports omitted content.
 
@@ -293,4 +295,4 @@ Code map refs are cache-only: full commit SHA or a unique cached hex prefix of a
 
 Do not edit version fields (`.claude-plugin`, `.codex-plugin`, `.antigravity-plugin`, `openai/plugin.json`, `PLUGIN_VERSION`) or
 `CHANGELOG.md` in a change. Add one bullet in `changes/<slug>.md` instead; the publisher stamps the version and folds the
-fragments into the published changelog (see `changes/README.md` and `docs/PLUGIN-PUBLISHING.md`).
+fragments into the published changelog (see `changes/README.md`).

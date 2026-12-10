@@ -1,6 +1,6 @@
 # Changelog
 
-## 0.6.335
+## 0.6.336
 
 - Versions and the changelog are assembled at publication: each change adds a `changes/<slug>.md` fragment, and the
   publisher stamps the next version (latest published or source, patch + 1) and the folded changelog into the staged package.

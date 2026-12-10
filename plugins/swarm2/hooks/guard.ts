@@ -1,7 +1,7 @@
 // The local-edit guard's pure half: which paths a tool call would write, how a git remote names a repository, and whether
 // a checkout is a Swarm2 project. No I/O here; hooks/guard-hook.ts asks the file system, git and the plugin store.
 //
-// Owner decision (2026-11-10): code for Swarm2 projects is written only by Swarm2 on the server. Plan locally →
+// The rule: code for Swarm2 projects is written only by Swarm2 on the server. Plan locally →
 // swarm_plan_propose; implement only via Swarm2 runs (swarm_task_submit); review and steer.
 
 export const BLOCK_MESSAGE = 'This repo is worked on through Swarm2 — submit a job (swarm_task_submit) or send a plan (swarm_plan_propose) instead'

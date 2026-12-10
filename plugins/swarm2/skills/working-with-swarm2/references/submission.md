@@ -18,7 +18,7 @@ Current authorization for the repository and task, project membership/role (`dev
 
 ```
 swarm_task_submit({
-  repo: "Netconnect-NCY/swarm2-sandbox",
+  repo: "owner/example-project",
   goal: "…what to change and why, ≤ 20000 chars…",
   acceptance_command: "bun test test/parser.test.ts",
   paths: ["src/parser/**", "test/parser.test.ts"],
@@ -26,7 +26,7 @@ swarm_task_submit({
   provider: "auto",            // optional: claude, codex, glm, deepseek, kimi, anthropic_compatible, xai, gemini, qwen, auto
   auto_merge: false,           // optional opt-out only
   on_conflict: "wait",         // optional: wait, parallel or auto
-  idempotency_key: "sandbox-parser-fix-1"
+  idempotency_key: "example-parser-fix-1"
 })
 ```
 
@@ -59,14 +59,14 @@ Work that must wait for other work ("do X after #512 is deployed", "after run R 
 
 ```
 swarm_task_submit({
-  repo: "Netconnect-NCY/swarm2-sandbox",
+  repo: "owner/example-project",
   goal: "…what to change and why…",
   acceptance_command: "bun test test/parser.test.ts",
   paths: ["src/parser/**", "test/parser.test.ts"],
   idempotency_key: "sandbox-parser-after-1",
   after: [
     { ref: "pr:512", state: "deployed", target: "prod", after_hours: 24 },   // #512 live on prod for 24 h
-    { ref: "run:3f2b8c1e-5d4a-4e7b-9a60-1c2d3e4f5a6b", state: "merged" }                                  // and that run's PR merged
+    { ref: "run:11111111-1111-4111-8111-111111111111", state: "merged" }                                  // and that run's PR merged
   ]
 })
 ```

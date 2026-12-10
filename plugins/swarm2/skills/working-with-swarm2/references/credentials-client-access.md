@@ -20,16 +20,13 @@ For setup use **Connect** (owner deployment approvals: **Owner approvals through
 
 Swarm2 is a remote MCP server (Streamable HTTP, `https://swarm2-mcp.netconnect.ro/mcp`, Keycloak realm `netconnect`, pre-registered public OAuth client `swarm2-mcp`, PKCE, no client secret or DCR) that keeps a project's plan, decisions, handoffs and runs in PostgreSQL and executes coding tasks on isolated remote workers. For client setup, add that production Streamable HTTP endpoint and complete browser OAuth with the public client above. The Claude Code plugin uses `${user_config.baseUrl}/mcp`; `baseUrl` is configurable and defaults to `https://swarm2-mcp.netconnect.ro`. Use the intended service URL and confirm the connection with `swarm_capabilities` and `swarm_projects`.
 
-Give setup for the user's actual client only; ask which client and surface when unclear.
+Install routes differ per client; use the one for the client you are actually in (ask which client and surface when unclear):
 
-| Client | Setup | Recorded compatibility (as of 2026-11-27) |
-| --- | --- | --- |
-| Claude Code | Manual MCP connection, then `/mcp` → **Authenticate**; or the marketplace plugin (commands under [Recovery](#plan-only-client-gate)). | OAuth verified with the manual connection. |
-| Codex CLI | `codex plugin marketplace add Netconnect-NCY/claude-plugins`, then install `swarm2` from the Plugins directory; or a manual MCP entry. | Not yet verified live. IDE extension and Codex cloud: unknown. |
-| ChatGPT Chat (web, desktop, mobile) | The account/workspace plugin or a custom remote MCP connection with OAuth, using the host's own menus. No CLI, terminal or `/plugin` command applies. | Partial evidence: on 2026-11-27 authenticated Swarm2 operations succeeded through one private App connection in ChatGPT web for an owner account. Desktop, mobile, other users, other roles and other workspaces remain unverified. |
-| Other MCP clients | Streamable HTTP plus OAuth 2.1 authorization code with PKCE (S256), public client above. | Requirements only, not a verification. |
+- **Claude Code:** `/plugin marketplace add Netconnect-NCY/claude-plugins`, then `/plugin install swarm2@netconnect`; update an existing install with `/plugin update swarm2`. Authenticate through `/mcp` → `swarm2` → **Authenticate**.
+- **Codex CLI:** `codex plugin marketplace add Netconnect-NCY/claude-plugins`, then install `swarm2` from that marketplace (listed as `netconnect-claude-plugins`) in the Codex Plugins directory; to update, refresh that marketplace and install the newer `swarm2` version from the same directory. The Claude Code `/plugin` commands do not exist in Codex. Alternatively add the Streamable HTTP endpoint above as a remote MCP server with the public client `swarm2-mcp` and no client secret.
+- **ChatGPT and other remote MCP clients:** add the Streamable HTTP endpoint above as a custom MCP server with OAuth, public client ID `swarm2-mcp`, no client secret, authorization code + PKCE, using the host's own menus. No CLI, terminal or `/plugin` command applies. Full MCP use in ChatGPT depends on the user's plan and workspace settings.
 
-A shipped catalog entry, package artifact or published remote app is not an installed, authenticated or live capability on the user's client. Report only what that client currently shows: a successful `swarm_capabilities` / `swarm_projects` call and its tool list. That ChatGPT web evidence is not a public-directory listing or a general compatibility claim; live tool discovery on the user's own connection wins over this table. Unknown stays unknown; a local CLI install does not connect ChatGPT web, and a verified callback on one client proves nothing for another. Routing fixtures and phrase tests check this guidance text, not live client or model behavior. Install routes, plan limits and the evidence checklist live in the source repository's `docs/clients/chatgpt.md` and `docs/clients/codex.md`.
+Readiness: the Claude Code plugin is the primary tested route. Codex is not verified live end to end. ChatGPT has partial live evidence only: authenticated Swarm2 operations succeeded in ChatGPT web on one owner account; desktop, mobile, other users, other roles and other workspaces are unverified. Installing a package or adding a server does not prove that OAuth sign-in succeeded, that the account has credentials stored, or that a given project is registered and authorizes this user: confirm each with `swarm_capabilities`, `swarm_projects` and `swarm_open_project`, and report a failure as it is. A shipped catalog entry or package artifact is not an installed, authenticated or live capability on the user's client. Report only what that client currently shows: a successful `swarm_capabilities` / `swarm_projects` call and its tool list. Unknown stays unknown, live tool discovery on the user's own connection wins over this guidance, and a verified callback on one client proves nothing for another.
 
 ### Owner approvals through MCP
 
@@ -103,7 +100,7 @@ Same-provider accounts within the selected source/model/billing tier are weighte
 
 - Key: an xAI API key from [console.x.ai](https://console.x.ai/) → API Keys (inference key; billed per token). Personal: `swarm_credentials_login_start({provider:"xai",scope:"me"})` and give the human the browser link; the form offers only *xAI API key*. Organisation: any member contributes *xAI API key* (`swarm_org_credentials_link()` or **Give to pool**), as for every pool provider; runs use it only while **pool enabled for runs** is on. Only `api_key` is accepted for xai; never take the key in chat.
 - Run: `provider:"xai"`; default model `grok-4.7`. Allowed: `grok-4.7` (effort `low|medium|high|xhigh`), `grok-4.3` (`none|low|medium|high`), `grok-build-0.1` (no effort); omit effort for the provider default. Any other model/effort is refused with `invalid_input`. `auto` uses calibrated cost/capability routing; legacy fallback orders xai last, with retries preferring a different provider.
-- Prices and model facts come from official xAI pages retrieved 2026-11-09 (USD per million tokens; all tokens of a request cost 2x once its prompt reaches 200k tokens). Routing uses the long-context tier because task estimates do not bound request size. Catalog capability stays null until an owner calibrates it; no Grok performance has been measured.
+- Prices and model facts come from official xAI pages (USD per million tokens; all tokens of a request cost 2x once its prompt reaches 200k tokens). Routing uses the long-context tier because task estimates do not bound request size. Catalog capability stays null until an owner calibrates it; no Grok performance has been measured.
 - Runtime: Codex adapter against the xAI Responses API through the auth proxy, which injects only the selected key. A 429 cools that key and fails over owner-first to the enabled pool or waits; 401/403 are not quota. No live/paid xAI probe has been run, so do not claim live acceptance, latency or quality.
 
 ## Completion
@@ -133,7 +130,7 @@ For project-acting calls by a non-owner, the server accepts two paths:
 
 On `plan_only_client_required`, do not retry and do not try to work around it. Inspect the returned `reason` and client details, then recover the actual client:
 
-- **Claude Code/Codex:** give these exact Claude Code install/update commands (Codex CLI: the `codex plugin marketplace add` route under [Connect](#connect)):
+- **Claude Code:** give these exact install/update commands:
 
 ```
 /plugin marketplace add Netconnect-NCY/claude-plugins
@@ -141,7 +138,9 @@ On `plan_only_client_required`, do not retry and do not try to work around it. I
 /plugin update swarm2
 ```
 
-Keep the guard on (no `/swarm2-local on`, no `SWARM2_LOCAL_EDITS`), ensure the plugin has its status token through the supported browser/plugin setup, and retry only after a fresh report. Never request the token in chat.
+Keep the guard on (no `/swarm2-local on`, no `SWARM2_LOCAL_EDITS`), set the plugin's status token with `/swarm2-token` or its `statusToken` setting (the user creates it in the browser at `/me/status-tokens`; without a token the plugin never reports), wait up to a minute for the first report, then retry once. Never request the token in chat.
+
+- **Codex CLI:** run `codex plugin marketplace add Netconnect-NCY/claude-plugins` in a terminal, then install or update `swarm2` from the Codex Plugins directory; the Claude Code `/plugin` commands above do not apply. The gate accepts Codex only with a fresh report from a Codex plugin build that sends one (minimum plugin version 0.5.1) with its guard on. The Claude Code hooks in this package do not run in Codex, so this package alone sends no report there; if the refusal stays (for example reason `no_report`), report the exact reason rather than retrying. Never request the token in chat.
 
 - **Antigravity (App, `agy` CLI, IDE):** install or update the swarm2 Antigravity plugin, keep its guard on (no `SWARM2_LOCAL_EDITS`), and let its session-start hook send the plugin report (client `antigravity`), which needs the user's status token in `SWARM2_STATUS_TOKEN` or the plugin data folder. Whether the server accepts that report for the gate is not confirmed; if the refusal stays, report its exact reason. Do not assume slash commands exist there. Never request the token in chat.
 
