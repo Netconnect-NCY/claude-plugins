@@ -147,14 +147,38 @@ test('once a newer deploy of the same change is live, older settled rows of it c
   const waiting = dep({ status: 'awaiting_approval', phase: 'awaiting_approval', pr_number: 886, merge_sha: 'a'.repeat(40), started_at: at(3, 58),
     reason: 'autopilot_awaiting_ci' })
   const section = deliverySection([ok, dup, older, stuck, failed, waiting], NOW)
-  // the superseded and waiting duplicates collapse; the still-moving deploy stays, with the spinner the status line counts
-  expect(section.rows.map(r => r.mark)).toEqual(['✓', null, '✗'])
+  // one line per change: the live deploy, with the other rows of the same PR folded into it
+  expect(section.rows.map(r => r.mark)).toEqual(['✓'])
   expect(section.rows[0]!.text).toStartWith('03:55 #886 ')
-  expect(section.rows[2]!.text).toBe('03:20 #886 · failed: timed out')
+  expect(section.rows[0]!.text).toEndWith('· +5 replaced')
   // a newer failure is not hidden by the live deploy that followed it
   const later = dep({ status: 'failed', phase: 'failed', pr_number: 900, started_at: at(4, 0), reason_text: 'failed: timed out' })
   expect(deliverySection([ok, later], NOW).rows).toHaveLength(2)
   // a deploy that started after the live one finished is not an older row
   const next = dep({ status: 'deploying', phase: 'deploying', pr_number: 886, merge_sha: 'g'.repeat(40), started_at: at(4, 1) })
-  expect(deliverySection([ok, next], NOW).rows.map(r => r.mark)).toEqual([null, '✓'])
+  expect(deliverySection([ok, next], NOW).rows.map(r => r.mark)).toEqual([null])
+  expect(deliverySection([ok, next], NOW).rows[0]!.text).toEndWith('· +1 replaced')
+})
+
+test('one line per change: superseded rows fold into the live row', () => {
+  const sup = (m: number) => dep({ status: 'superseded', phase: 'done', pr_number: 849, started_at: at(0, m), finished_at: at(0, m) })
+  const s = deliverySection([sup(30), sup(31), live()], NOW)
+  expect(s.rows.length).toBe(1)
+  expect(s.rows[0]).toMatchObject({ mark: '✓' })
+  expect(s.rows[0]!.text).toEndWith('· +2 replaced')
+})
+
+test('one line per change: a change with only superseded rows shows one dim line', () => {
+  const sup = (m: number) => dep({ status: 'superseded', phase: 'done', pr_number: 1228, title: 'Triage', started_at: at(0, m),
+    finished_at: at(0, m), reason_text: 'superseded by a newer deploy' })
+  const s = deliverySection([sup(50), sup(51), sup(52)], NOW)
+  expect(s.rows.length).toBe(1)
+  expect(s.rows[0]).toMatchObject({ mark: '↷', dim: true })
+  expect(s.rows[0]!.text).toStartWith('00:52 #1228 Triage')
+})
+
+test('one line per change: two different PRs give two lines', () => {
+  const s = deliverySection([live(), dep({ status: 'failed', phase: 'failed', pr_number: 850, merge_sha: 'b'.repeat(40),
+    started_at: at(0, 48), finished_at: at(0, 50) })], NOW)
+  expect(s.rows.map(r => r.mark)).toEqual(['✗', '✓'])
 })

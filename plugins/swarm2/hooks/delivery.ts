@@ -1,7 +1,8 @@
 import type { Deployment } from '../types'
 import { deploymentPhase, observationLabel, oneLine } from './toasts'
 
-// The DELIVERY section of the pane (README "Pane"): one summary line and one row per deployment, newest first. Pure: the pane
+// The DELIVERY section of the pane (README "Pane"): one summary line and one row per change (its most
+// decisive deployment, the others folded into a "+N replaced" suffix), newest first. Pure: the pane
 // passes the feed's deployments and the clock. A feed from an older server (no DELIVERY fields) keeps the old row text.
 
 export const DELIVERY_ROWS = 10
@@ -192,6 +193,30 @@ export function deliverySummary(deployments: readonly Deployment[], now: number)
   return `DELIVERY · ${parts.join(' · ')}`
 }
 
+/** The rows of each change (repo plus PR, or merge SHA without a PR), in the order of each change's newest row. */
+function byChange(sorted: readonly Deployment[]): Deployment[][] {
+  const groups = new Map<string, Deployment[]>()
+  for (const d of sorted) {
+    const key = d.pr_number !== undefined && d.pr_number !== null ? `${d.repo}#${d.pr_number}`
+      : d.merge_sha ? `${d.repo}@${d.merge_sha}` : d.deployment_id
+    const g = groups.get(key)
+    if (g) g.push(d)
+    else groups.set(key, [d])
+  }
+  return [...groups.values()]
+}
+
+/** The change's one line: live, then failed or unknown, skipped, deploying, awaiting approval, and last a replaced row;
+ * the newest row of the best rank (the group is newest first). A redeploy that started after the live one finished leads. */
+function decisive(group: readonly Deployment[]): Deployment {
+  const lastLive = Math.max(-Infinity, ...group.filter(live).map(o => time(o.finished_at ?? o.updated_at) ?? 0))
+  const rank = (d: Deployment) => {
+    const m = look(d).mark
+    return m === null && (time(d.started_at ?? d.updated_at) ?? 0) > lastLive && lastLive > -Infinity ? -1 : m === '✓' ? 0 : m === '✗' || m === '?' ? 1 : m === '•' ? 2 : m === null ? 3 : m === '⏸' ? 4 : 5
+  }
+  return group.reduce((best, d) => (rank(d) < rank(best) ? d : best))
+}
+
 /** The whole section: newest first, at most DELIVERY_ROWS rows plus a count of the rest; the repository named once as a group
  * header when every row is the same one, else (short) on each row. */
 export function deliverySection(deployments: readonly Deployment[], now: number, max = DELIVERY_ROWS): DeliverySection {
@@ -200,10 +225,15 @@ export function deliverySection(deployments: readonly Deployment[], now: number,
     (time(b.finished_at ?? b.started_at ?? b.updated_at) ?? 0) - (time(a.finished_at ?? a.started_at ?? a.updated_at) ?? 0))
   const repos = new Set(sorted.map(d => d.repo))
   const one = repos.size === 1 && sorted.some(enriched)
+  const changes = byChange([...deployments].sort((a, b) =>
+    (time(b.finished_at ?? b.started_at ?? b.updated_at) ?? 0) - (time(a.finished_at ?? a.started_at ?? a.updated_at) ?? 0)))
   return {
     summary: deliverySummary(sorted, now),
     header: one ? sorted[0]!.repo : null,
-    rows: sorted.slice(0, max).map(d => deliveryRow(d, now, !one, deployments)),
-    more: Math.max(0, sorted.length - max),
+    rows: changes.slice(0, max).map(g => {
+      const lead = decisive(g), row = deliveryRow(lead, now, !one, deployments), rest = g.length - 1
+      return rest > 0 ? { ...row, text: `${row.text} · +${rest} replaced` } : row
+    }),
+    more: Math.max(0, changes.length - max),
   }
 }
