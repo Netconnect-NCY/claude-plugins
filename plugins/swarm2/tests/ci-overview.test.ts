@@ -39,7 +39,7 @@ test('the header, job, 24 h, GitHub and resources lines read like the owner sket
   expect(ciJobResourcesText(ov.verifier.jobs[0]!.resources)).toBe('16 pods · 38 CPU · 22 GiB now · peak 41 CPU · peak pod 3.1 GiB · 12 shards used 1000 CPU-s (0.4% throttled)')
   expect(ciStatsText(ov.verifier.last_24h)).toBe('24h: 37 runs · p50 3m10s · p90 5m20s · 92% pass · shard avg 1m30s · CPU/run avg 1200 s, max 2000 s · CPU/shard avg 75 s, max 120 s')
   expect(ciGithubText(ov, NOW)).toBe('GitHub CI (dispatched by Swarm2; runners not controlled): 1 queued 12m · 0 running')
-  expect(ciGithubJobText(ov.github.jobs[0]!, NOW)).toBe('app #12 abcdef1 queued 12m · read 30s ago')
+  expect(ciGithubJobText(ov.github.jobs[0]!, NOW)).toBe('app #12 abcdef1 queued 12m') // a read under five minutes old shows nothing
   expect(ciResourcesText(ov)).toBe('Resources · Swarm2 pods: 46.2 CPU · 61 GiB (limits 212 CPU · 200 GiB) · cluster 208 CPU · 920 GiB · CI throttling 0.4%')
 })
 

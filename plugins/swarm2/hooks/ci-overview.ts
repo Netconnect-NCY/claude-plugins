@@ -116,7 +116,7 @@ export function parseCiOverview(value: unknown): CiOverview | null {
         const pr = count(x.pr_number)
         return { repo, ref: text(x.ref, 120) ?? '', pr_number: pr && pr > 0 ? pr : null, head, suite: x.suite === 'quick' ? 'quick' as const : 'full' as const,
           state: x.state === 'running' ? 'running' as const : 'queued' as const, queued_at: queued, started_at: time(x.started_at),
-          checked_at: time(x.checked_at), url: link(x.url) }
+          checked_at: time(x.checked_at), url: link(x.url), read_error: text(x.read_error, 200), detail: text(x.detail, 200) }
       }, MAX_JOBS),
       more: count(gh?.more) ?? 0,
     },
@@ -208,11 +208,21 @@ export function ciGithubText(ov: CiOverview, now = Date.now()): string {
   return `GitHub CI (dispatched by Swarm2; runners not controlled): ${g.queued} queued${oldest !== undefined ? ` ${elapsed(now - oldest)}` : ''} · ${g.running} running`
 }
 
-/** One dispatched GitHub run: "swarm2-mcp #561 a1b2c3d queued 12m · read 30s ago". */
-export function ciGithubJobText(j: CiOverview['github']['jobs'][number], now = Date.now()): string {
+/** A read older than this shows its age and reason; a fresher one shows none (src/ci/github-run-state.ts READ_STALE_AFTER_MS). */
+const READ_STALE_AFTER_MS = 5 * 60_000
+/** A dispatched GitHub run as parsed here: the feed's fields plus the read failure and the job-derived state (older servers omit both). */
+export type CiGithubJob = CiOverview['github']['jobs'][number] & { read_error?: string | null; detail?: string | null }
+
+/**
+ * One dispatched GitHub run: "swarm2-mcp #561 a1b2c3d running 23/24 jobs 4m", or with a read older than five minutes
+ * "… queued 58m · read 12m ago (rate limited; retry in 4m)". `detail` (derived from the run's jobs) replaces the bare state.
+ */
+export function ciGithubJobText(j: CiGithubJob, now = Date.now()): string {
   const since = j.state === 'running' && j.started_at ? j.started_at : j.queued_at
-  return `${short(j.repo)} ${j.pr_number ? `#${j.pr_number}` : j.ref} ${j.head} ${j.state} ${elapsed(now - Date.parse(since))}`
-    + (j.checked_at ? ` · read ${elapsed(now - Date.parse(j.checked_at))} ago` : ' · not read back yet')
+  const reason = j.read_error ? ` (${j.read_error})` : ''
+  const age = j.checked_at ? now - Date.parse(j.checked_at) : null
+  const read = age === null ? ` · not read back yet${reason}` : age > READ_STALE_AFTER_MS ? ` · read ${elapsed(age)} ago${reason}` : ''
+  return `${short(j.repo)} ${j.pr_number ? `#${j.pr_number}` : j.ref} ${j.head} ${j.detail ?? j.state} ${elapsed(now - Date.parse(since))}${read}`
 }
 
 const usageText = (t: CiPodTotals) => {
