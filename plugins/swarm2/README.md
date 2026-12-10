@@ -309,3 +309,16 @@ Code map refs are cache-only: full commit SHA or a unique cached hex prefix of a
 Do not edit version fields (`.claude-plugin`, `.codex-plugin`, `.antigravity-plugin`, `openai/plugin.json`, `PLUGIN_VERSION`) or
 `CHANGELOG.md` in a change. Add one bullet in `changes/<slug>.md` instead; the publisher stamps the version and folds the
 fragments into the published changelog (see `changes/README.md`).
+
+## Pane legend
+
+The bottom of the pane shows one dim `? legend` line. Press it to expand the legend (at most 8 lines); press it again to
+fold it. The colours (defined in `hooks/legend.ts`):
+
+- Account dot: green healthy; yellow cooling, degraded or a usage window at 80% or more; red exhausted or invalid (re-link);
+  no colour when unknown.
+- Usage windows: blue time to reset; yellow at 80% or more; red at 90% or more; a green check when just reset.
+- Work: a magenta spinner or `⚙×N` means work is running; `⏸` means waiting for AI quota.
+- Run, CI and delivery rows: green succeeded, red failed or blocked, yellow queued or waiting, magenta running; cyan marks
+  headings or "started next to another run".
+- Env badge: PROD in the default colour, DEV green, others yellow.

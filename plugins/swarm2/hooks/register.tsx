@@ -31,6 +31,7 @@ import { ciLine, ciQueueText, delivering, parseCi, parseTrain } from './ci'
 import { ciGithubJobText, ciGithubText, ciHeaderText, ciJobResourcesText, ciJobText, ciResourcesText, ciStatsText, parseCiOverview } from './ci-overview'
 import { deliverySection, moving } from './delivery'
 import { trainLines } from './train-lines'
+import { USAGE_CRITICAL_PCT, USAGE_WARN_PCT, legendLines } from './legend'
 import { deploySummaryText, inFlight, lifecycleLine, parseDeploy, parseLifecycle, releaseLines } from './lifecycle'
 import { isDefaultSetting, parseSettings, settingLine, settingsStatusParts } from './settings'
 import type {
@@ -44,7 +45,7 @@ import {
 } from './toasts'
 
 /** Keep equal to .claude-plugin/plugin.json `version` (a test checks it); shown in the pane's footer. */
-export const PLUGIN_VERSION = '0.6.345'
+export const PLUGIN_VERSION = '0.6.346'
 
 /** PROD for the production host; custom servers show their configured host. */
 export function environmentLabel(base: string): { name: string; host: string } {
@@ -86,6 +87,8 @@ const localEdits = atom({ plugin: 'swarm2', key: 'localEdits' } as const, false)
 const settingsOpen = atom({ plugin: 'swarm2', key: 'settingsOpen' } as const, [] as string[])
 // whether the CI section is folded to its summary lines (it starts open)
 const ciCollapsed = atom({ plugin: 'swarm2', key: 'ciCollapsed' } as const, false)
+// Whether the colour legend at the bottom of the pane is expanded (folded by default).
+const legendOpen = atom({ plugin: 'swarm2', key: 'legendOpen' } as const, false)
 
 // The module's own memory of what it has shown; it starts over on reload, which only costs a missed toast.
 const seenRuns = new Map<string, string>()
@@ -216,7 +219,7 @@ function windowLabel(w: UsageWindow): string {
 
 function accountColor(a: Account): string | undefined {
   if (a.health === 'exhausted' || a.health === 'invalid') return 'red'
-  if (a.health === 'cooling' || a.health === 'degraded' || a.windows.some(w => (w.used_pct ?? 0) >= 80)) return 'yellow'
+  if (a.health === 'cooling' || a.health === 'degraded' || a.windows.some(w => (w.used_pct ?? 0) >= USAGE_WARN_PCT)) return 'yellow'
   if (a.health === 'ok') return 'green'
   return undefined
 }
@@ -818,6 +821,7 @@ export const register: Register = (on, options) => {
     const open = await read($, settingsOpen)
     const opened = new Set(Array.isArray(open) ? open : [])
     const ciFolded = (await read($, ciCollapsed)) === true
+    const legendExpanded = (await read($, legendOpen)) === true
     const local = (await read($, localEdits)) || isEnvOverride()
     const spin = FRAMES[(await read($, frame)) % FRAMES.length]
     const cols = e.props.bodyColumns
@@ -885,9 +889,9 @@ export const register: Register = (on, options) => {
               return c ? `cooldown ${c.bar ? `${c.bar} ` : ''}${c.left} left ↻${clock(w.resets_at)}` : `cooldown ↻${clock(w.resets_at)}`
             })()}{'  '}</Text>
           ) : (
-            <Text color={(w.used_pct ?? 0) >= 90 ? 'red' : (w.used_pct ?? 0) >= 80 ? 'yellow' : undefined}>
+            <Text color={(w.used_pct ?? 0) >= USAGE_CRITICAL_PCT ? 'red' : (w.used_pct ?? 0) >= USAGE_WARN_PCT ? 'yellow' : undefined}>
               {windowLabel(w)} {w.name === '_quota' ? '' : w.used_pct === null ? '?' : `${pctBar(w.used_pct)} ${Math.round(w.used_pct)}%`}
-              {w.resets_at ? ` ↻${clock(w.resets_at)}${(w.used_pct ?? 0) >= 90 ? ` (in ${durationLeft(Date.parse(w.resets_at) - Date.now()) || 'now'})` : ''}` : ''}{'  '}
+              {w.resets_at ? ` ↻${clock(w.resets_at)}${(w.used_pct ?? 0) >= USAGE_CRITICAL_PCT ? ` (in ${durationLeft(Date.parse(w.resets_at) - Date.now()) || 'now'})` : ''}` : ''}{'  '}
             </Text>
           ))}
           {a.health !== 'ok' && a.health !== 'unknown' && <Text color="red">{a.health} </Text>}
@@ -1299,6 +1303,10 @@ export const register: Register = (on, options) => {
           {` · plugin v${PLUGIN_VERSION}`}
           {newest ? <Text color="yellow">{` (latest v${newest})`}</Text> : ''}
         </Text>
+        <Button key="legend:toggle" plain dimColor onPress={() => void update($, legendOpen, v => v !== true)}>
+          <Text dimColor>{legendLines(false)[0]}</Text>
+        </Button>
+        {legendExpanded && legendLines(true).slice(1).map(l => <Text dimColor wrap="truncate-end">{l}</Text>)}
       </Box>
     )
   })
