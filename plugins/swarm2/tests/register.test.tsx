@@ -362,8 +362,8 @@ test('run toasts: no replay on the first poll; PR, merge with SHA from the statu
   await poll({ run_id: OTHER, status: 'succeeded', phase: 'done', pr_url: 'https://github.com/x/y/pull/7', merge_status: 'merged' },
     { run_id: OTHER, status: 'succeeded', pr_url: 'https://github.com/x/y/pull/7', merge_status: 'merged', merge_sha: 'abcdef0123456789' })
   expect(toasts).toEqual([
-    'Swarm2 87654321 opened a PR: https://github.com/x/y/pull/7',
-    'Swarm2 87654321 merged (acme/app) · abcdef01',
+    '🔵 app 87654321 opened a PR: https://github.com/x/y/pull/7',
+    '🟢 app 87654321 merged (acme/app) · abcdef01',
   ])
 
   toasts.length = 0
@@ -371,13 +371,13 @@ test('run toasts: no replay on the first poll; PR, merge with SHA from the statu
   await poll({ run_id: THIRD, phase: 'merging', merge_status: 'pending' }, { run_id: THIRD, merge_status: 'pending' })
   await poll({ run_id: THIRD, status: 'succeeded', phase: 'done', merge_status: 'merge_blocked' },
     { run_id: THIRD, status: 'succeeded', merge_status: 'merge_blocked', merge_reason: 'checks require attention' })
-  expect(toasts).toEqual(['Swarm2 11112222 merge merge_blocked: checks require attention'])
+  expect(toasts).toEqual(['🟡 app 11112222 merge merge_blocked: checks require attention'])
 
   toasts.length = 0
   const FOURTH = '33334444-dddd-4ddd-8ddd-dddddddddddd'
   await poll({ run_id: FOURTH }, { run_id: FOURTH })
   await poll({ run_id: FOURTH, status: 'failed', status_reason: 'tests failed' }, { run_id: FOURTH, status: 'failed', status_reason: 'tests failed' })
-  expect(toasts).toEqual(['Swarm2 33334444 failed: tests failed'])
+  expect(toasts).toEqual(['🔴 app 33334444 failed: tests failed'])
 })
 
 test('deployment toasts: done, failed and a new prod request awaiting approval, never on the first poll', SLOW, async ($, on) => {
@@ -409,9 +409,9 @@ test('deployment toasts: done, failed and a new prod request awaiting approval, 
   set([{ deployment_id: D4, target: 'prod', status: 'awaiting_approval', phase: 'awaiting_approval' }])
   await command($, 'swarm2')
   expect(toasts).toEqual([
-    'Swarm2 deploy acme/app → dev deployed',
-    'Swarm2 deploy acme/app → dev failed (failed): health check failed',
-    'Swarm2 deploy acme/app → prod awaiting approval',
+    '🟢 app deploy acme/app → dev deployed',
+    '🔴 app deploy acme/app → dev failed (failed): health check failed',
+    '🟡 app deploy acme/app → prod awaiting approval',
   ])
 })
 
@@ -427,14 +427,14 @@ test('message toasts: each new message once, more than three collapse, none on t
   await command($, 'swarm2')
   await command($, 'swarm2')
   expect(toasts).toEqual([
-    'Swarm2 message acme/app · dana@example.com: hello 2',
-    'Swarm2 message acme/app · dana@example.com: hello 3',
+    '🔵 app message acme/app · dana@example.com: hello 2',
+    '🔵 app message acme/app · dana@example.com: hello 3',
   ])
 
   toasts.length = 0
   server.status = { runs: [], deployments: [], messages: [4, 5, 6, 7, 8].map(id => message(id)).concat([message(3)]) }
   await command($, 'swarm2')
-  expect(toasts).toEqual(['Swarm2: 5 new project messages (acme/app)'])
+  expect(toasts).toEqual(['🔵 app 5 new project messages (acme/app)'])
 })
 
 test('a feed an earlier version stored is read as empty', SLOW, async ($, on) => {
@@ -510,7 +510,7 @@ test('external observations render and toast through control and legacy status f
     server.control = { ...CONTROL, runs: [], attention: [], deployments: [row] }
     await command($, 'swarm2')
     await has(ui, new RegExp(`external · observed · ${label} · merged abcdef12`))
-    expect(toasts[toasts.length - 1]).toBe(`Swarm2 observation acme/app → dev observed · ${label} · merged abcdef12`)
+    expect(toasts[toasts.length - 1]).toEndWith(` app observation acme/app → dev observed · ${label} · merged abcdef12`)
     await command($, 'swarm2')
   }
   expect(toasts.length).toBe(4)

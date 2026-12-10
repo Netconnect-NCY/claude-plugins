@@ -191,6 +191,19 @@ project message toasts once; more than three at once collapse into one summary
 toast. Servers older than M-G send no deployments or messages; the pane then
 shows runs only.
 
+Toast severity (`severityOf(kind, status)` in `hooks/toasts.ts`): the host toast has no colour, so each toast starts with a
+coloured symbol and the project's short name, e.g. `🟢 app 12345678 merged (acme/app)`.
+
+| Symbol | Severity | Toasts | Stays |
+| --- | --- | --- | --- |
+| 🟢 | ok | PR merged, run succeeded, deploy done, observed deploy ok | 10 s (`toast_ok_ms`) |
+| 🔵 | info | PR opened, quota wait ended, run cancelled, project messages, notices, plugin outdated | 8 s |
+| 🟡 | warning | deploy awaiting approval, merge blocked/timed out/skipped, account degraded/exhausted/past 90%, items that need you, token migration required | 20 s (`toast_warn_ms`) |
+| 🔴 | problem | deploy failed, run failed/interrupted/blocked, merge failed, account invalid, observed deploy failed | 30 s (`toast_problem_ms`) |
+
+The durations are plugin settings (`/plugin` → swarm2 → Configure options), in milliseconds. Hovering a toast holds it; clicking
+removes it.
+
 ## `/swarm2-doctor`: what the plugin can see about itself
 
 `/swarm2-doctor` prints one plain-text report (`hooks/doctor.ts`):

@@ -38,12 +38,13 @@ import type {
   Message, ProjectRow, QueueEntry, Run, UsageWindow, WaitingForPaths,
 } from '../types'
 import {
-  accountKey, accountToastFor, attentionToasts, visibleAttention, outdatedLatest, deploymentKey, deploymentToastFor, messageToasts, oneLine, runKey,
-  TERMINAL, toastFor,
+  accountKey, accountToastFor, attentionToasts, visibleAttention, outdatedLatest, deploymentKey, deploymentPhase, deploymentToastFor, messageToasts, oneLine, runKey,
+  TERMINAL, toastFor, attentionRepo, attentionToastText, DEFAULT_TOAST_MS, runToastStatus, severityOf, styleToast, toastDurations,
+  type Severity,
 } from './toasts'
 
 /** Keep equal to .claude-plugin/plugin.json `version` (a test checks it); shown in the pane's footer. */
-export const PLUGIN_VERSION = '0.6.337'
+export const PLUGIN_VERSION = '0.6.338'
 
 /** PROD for the production host; custom servers show their configured host. */
 export function environmentLabel(base: string): { name: string; host: string } {
@@ -419,33 +420,53 @@ async function fetchJson($: EngineInterface, url: string, token: string, log: Re
   }
 }
 
+// Toast durations per severity, from the plugin settings (toast_ok_ms, toast_warn_ms, toast_problem_ms); read at session start.
+let toastMs: Record<Severity, number> = { ...DEFAULT_TOAST_MS }
+
+/** Every toast goes through here: the severity's symbol and project short name lead the text, the severity sets the duration. */
+export function showToast($: EngineInterface, severity: Severity, text: string, repo?: string | null): void {
+  const styled = styleToast(severity, text, repo, toastMs)
+  $.ui.toast(styled.text, { timeoutMs: styled.timeoutMs })
+}
+
 function toastChanges($: EngineInterface, f: Feed, messagesKnown: boolean): void {
   for (const r of f.runs) {
-    const toast = toastFor(seenRuns.get(r.run_id), r)
-    if (toast) $.ui.toast(toast)
+    const prev = seenRuns.get(r.run_id)
+    const toast = toastFor(prev, r)
+    if (toast) showToast($, severityOf('run', runToastStatus(prev, r)), toast, r.repo)
     seenRuns.set(r.run_id, runKey(r))
   }
   for (const d of f.deployments) {
     const toast = deploymentToastFor(loaded ? (seenDeployments.get(d.deployment_id) ?? null) : undefined, d)
-    if (toast) $.ui.toast(toast)
+    if (toast) {
+      const severity = d.source === 'external'
+        ? severityOf('observation', d.status === 'cancelled' ? 'cancelled' : d.outcome ?? d.status)
+        : severityOf('deploy', deploymentPhase(d))
+      showToast($, severity, toast, d.repo)
+    }
     seenDeployments.set(d.deployment_id, deploymentKey(d))
   }
   if (messagesKnown) {
     const result = messageToasts(seenMessages, f.messages)
-    for (const toast of result.toasts) $.ui.toast(toast)
+    const repos = new Set(f.messages.map(m => m.repo))
+    for (const toast of result.toasts) showToast($, severityOf('message', null), toast, repos.size === 1 ? [...repos][0] : null)
     seenMessages = result.seen
   }
   for (const a of f.accounts) {
     const toast = accountToastFor(seenAccounts.get(a.id), a)
-    if (toast) $.ui.toast(toast)
+    if (toast) showToast($, severityOf('account', accountKey(a)), toast)
     seenAccounts.set(a.id, accountKey(a))
   }
+  const attentionToast = (toast: string) => {
+    const item = f.attention.find(a => attentionToastText(a) === toast)
+    showToast($, severityOf('attention', item?.kind), toast, item ? attentionRepo(item.text) : null)
+  }
   const attention = attentionToasts(seenAttention, f.attention.filter(a => a.kind !== 'account_invalid'))
-  for (const toast of attention.toasts) $.ui.toast(toast)
+  for (const toast of attention.toasts) attentionToast(toast)
   seenAttention = attention.seen
   if (f.source === 'control') {
     const accounts = attentionToasts(seenAccountAttention, f.attention.filter(a => a.kind === 'account_invalid'))
-    for (const toast of accounts.toasts) $.ui.toast(toast)
+    for (const toast of accounts.toasts) attentionToast(toast)
     seenAccountAttention = accounts.seen
   }
   loaded = true
@@ -692,6 +713,7 @@ export const register: Register = (on, options) => {
     // storage or throws once kept the loop from ever starting. Both run after, in parallel, each bounded and caught.
     guardSettled = false
     void $.ui.open({ id: PANE, title: TITLE })
+    void Promise.resolve().then(() => $.config.list()).then(rows => { toastMs = toastDurations(rows) }, () => {})
     disposePoll() // a session that starts again (/clear, resume) never keeps the previous one's timers
     void poll($, token, base)
     startLoop($, () => token, base)
@@ -704,7 +726,7 @@ export const register: Register = (on, options) => {
         token = migrated
         setConfiguredToken(migrated)
       }).then(migration => {
-        if (migration === 'migration_required') $.ui.toast(MIGRATION_REQUIRED_MESSAGE)
+        if (migration === 'migration_required') showToast($, severityOf('migration', migration), MIGRATION_REQUIRED_MESSAGE)
         return migration
       })),
     ])

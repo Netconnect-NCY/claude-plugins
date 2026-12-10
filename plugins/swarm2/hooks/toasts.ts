@@ -162,6 +162,11 @@ export function attentionKey(item: Attention): string {
   return JSON.stringify([item.kind, item.id ?? item.text])
 }
 
+/** An attention item's toast text. */
+export function attentionToastText(n: Attention): string {
+  return n.kind === 'notice' ? `Swarm2: ${n.text}` : `Swarm2 needs you: ${n.text}`
+}
+
 /** seen null before the first load (records only); each new item of a kind no other rule covers toasts once. */
 export function attentionToasts(seen: ReadonlySet<string> | null, items: Attention[]): { toasts: string[]; seen: Set<string> } {
   // Remember identified invalid transitions across temporary disappearance (bounded account list or role changes).
@@ -178,7 +183,7 @@ export function attentionToasts(seen: ReadonlySet<string> | null, items: Attenti
     if (emitted.has(key) || ATTENTION_TOASTED_ELSEWHERE.has(n.kind)) return false
     emitted.add(key)
     return true
-  }).map(n => n.kind === 'notice' ? `Swarm2: ${n.text}` : `Swarm2 needs you: ${n.text}`)
+  }).map(attentionToastText)
   return { toasts, seen: next }
 }
 
@@ -193,4 +198,89 @@ export function outdatedLatest(own: unknown, latest: unknown): string | null {
   if (!a || !b) return null
   for (let i = 0; i < 3; i++) if (a[i]! !== b[i]!) return a[i]! < b[i]! ? String(latest).trim().replace(/^v/, '') : null
   return null
+}
+
+// Severity: the host toast has no colour, so a coloured symbol leads the text and the severity sets how long it stays.
+
+export type Severity = 'ok' | 'info' | 'warn' | 'problem'
+export type ToastKind = 'run' | 'deploy' | 'observation' | 'message' | 'account' | 'attention' | 'migration'
+
+export const SEVERITY_SYMBOL: Readonly<Record<Severity, string>> = { ok: '🟢', info: '🔵', warn: '🟡', problem: '🔴' }
+export const DEFAULT_TOAST_MS: Readonly<Record<Severity, number>> = { ok: 10_000, info: 8_000, warn: 20_000, problem: 30_000 }
+/** Plugin settings that override a severity's duration; info has none. */
+export const TOAST_MS_SETTINGS = { ok: 'toast_ok_ms', warn: 'toast_warn_ms', problem: 'toast_problem_ms' } as const
+
+/**
+ * status: for runs what the toast announces (runToastStatus), for deployments the phase or, observed, the outcome, for
+ * accounts the alarm level, for attention items the item kind.
+ */
+export function severityOf(kind: ToastKind, status: string | null | undefined): Severity {
+  const s = status ?? ''
+  switch (kind) {
+    case 'run':
+      if (s === 'merged' || s === 'succeeded') return 'ok'
+      if (['merge_blocked', 'checks_pending_timeout', 'skipped', 'waiting_approval', 'waiting_quota'].includes(s)) return 'warn'
+      if (['failed', 'merge_failed', 'interrupted', 'blocked'].includes(s)) return 'problem'
+      return 'info'
+    case 'deploy':
+      return s === 'done' ? 'ok' : s === 'failed' ? 'problem' : s === 'awaiting_approval' ? 'warn' : 'info'
+    case 'observation':
+      return s === 'succeeded' || s === 'success' || s === 'ok' ? 'ok' : s === 'failed' || s === 'unhealthy' ? 'problem' : 'warn'
+    case 'account':
+      return s === 'invalid' ? 'problem' : 'warn'
+    case 'attention':
+      if (s === 'account_invalid') return 'problem'
+      if (s === 'notice' || s === 'plugin_outdated') return 'info'
+      return 'warn'
+    case 'migration':
+      return 'warn'
+    case 'message':
+      return 'info'
+  }
+}
+
+/** What a run toast (toastFor) announces, for severityOf('run', …); null when toastFor would return null. */
+export function runToastStatus(prevKey: string | undefined, run: Run): string | null {
+  if (prevKey === undefined || prevKey === runKey(run)) return null
+  const prev = JSON.parse(prevKey) as Snapshot
+  if (run.merge_status === 'merged' && prev.merge_status !== 'merged') return 'merged'
+  if (prev.merge_status === 'pending' && run.merge_status && run.merge_status !== 'pending' && run.merge_status !== 'merged') {
+    return run.merge_status === 'failed' ? 'merge_failed' : run.merge_status
+  }
+  if (run.pr_url && prev.pr_url !== run.pr_url) return 'pr_opened'
+  if (prev.status === 'waiting_quota' && (run.status === 'queued' || run.status === 'running')) return 'quota_resumed'
+  if (TERMINAL.has(run.status) && prev.status !== run.status) return run.status
+  return null
+}
+
+/** Durations from the plugin's config rows ($.config.list()); a missing or non-positive value keeps the default. */
+export function toastDurations(rows: ReadonlyArray<{ key: string; value?: unknown }> | null | undefined): Record<Severity, number> {
+  const out = { ...DEFAULT_TOAST_MS }
+  for (const [severity, key] of Object.entries(TOAST_MS_SETTINGS) as [Severity, string][]) {
+    const raw = rows?.find(r => r.key === key)?.value
+    const n = typeof raw === 'number' ? raw : typeof raw === 'string' && raw.trim() ? Number(raw) : NaN
+    if (Number.isFinite(n) && n > 0) out[severity] = Math.min(Math.round(n), 600_000)
+  }
+  return out
+}
+
+/** The short project name: the part of `owner/repo` after the slash. */
+export function shortName(repo: string | null | undefined): string {
+  return repo ? repo.slice(repo.lastIndexOf('/') + 1) : ''
+}
+
+/**
+ * The text and duration a toast is shown with: the symbol, then the project's short name, then the text without its old
+ * leading "Swarm2" (and ":"), which the symbol replaces.
+ */
+export function styleToast(severity: Severity, text: string, repo: string | null | undefined,
+  durations: Readonly<Record<Severity, number>> = DEFAULT_TOAST_MS): { text: string; timeoutMs: number } {
+  const body = text.replace(/^Swarm2:?\s*/, '')
+  const name = shortName(repo) || 'Swarm2'
+  return { text: `${SEVERITY_SYMBOL[severity]} ${name} ${body}`, timeoutMs: durations[severity] }
+}
+
+/** The repo an attention item names first (`acme/app: …`), if any. */
+export function attentionRepo(text: string): string | null {
+  return /^([\w.-]+\/[\w.-]+):/.exec(text)?.[1] ?? null
 }
