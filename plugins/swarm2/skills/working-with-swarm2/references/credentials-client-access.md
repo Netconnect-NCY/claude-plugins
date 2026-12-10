@@ -18,7 +18,7 @@ For setup use **Connect** (owner deployment approvals: **Owner approvals through
 
 ### Connect
 
-Swarm2 is a remote MCP server (Streamable HTTP, `https://swarm2-mcp.netconnect.ro/mcp`, Keycloak realm `netconnect`, pre-registered public OAuth client `swarm2-mcp`, PKCE, no client secret or DCR) that keeps a project's plan, decisions, handoffs and runs in PostgreSQL and executes coding tasks on isolated remote workers. For client setup, add that production Streamable HTTP endpoint and complete browser OAuth with the public client above. The Claude Code plugin uses `${user_config.baseUrl}/mcp`; `baseUrl` is configurable and defaults to `https://swarm2-mcp.netconnect.ro`. Use the intended service URL and confirm the connection with `swarm_capabilities` and `swarm_projects`.
+Swarm2 is a remote MCP server (Streamable HTTP, `https://swarm2-mcp.netconnect.ro/mcp`, pre-registered public OAuth client `swarm2-mcp`, PKCE, no client secret: NetConnect staff sign in through Keycloak realm `netconnect`; everyone else uses Swarm2's own OAuth server with **Sign in with GitHub**, which accepts the same client) that keeps a project's plan, decisions, handoffs and runs in PostgreSQL and executes coding tasks on isolated remote workers. For client setup, add that production Streamable HTTP endpoint and complete browser OAuth with the public client above. The Claude Code plugin uses `${user_config.baseUrl}/mcp`; `baseUrl` is configurable and defaults to `https://swarm2-mcp.netconnect.ro`. Use the intended service URL and confirm the connection with `swarm_capabilities` and `swarm_projects`.
 
 Install routes differ per client; use the one for the client you are actually in (ask which client and surface when unclear):
 

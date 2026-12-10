@@ -1,11 +1,12 @@
 # Changelog
 
-## 0.6.343
+## 0.6.344
 
 - The plugin's tests also run under plain `bun test plugins/swarm2/tests`: a Bun preload stands in for `claude-code/testing` and checks each engine test against one `claude plugin test` run.
 - Versions and the changelog are assembled at publication: each change adds a `changes/<slug>.md` fragment, and the
   publisher stamps the next version (latest published or source, patch + 1) and the folded changelog into the staged package.
 - The CI status line shows the state of a project's GitHub Actions run (queued, running n/m jobs, rate limited) and drops the run once its pull request is merged or closed.
+- Skill guidance: claim narrow paths (never `src/**`/`test/**`/`migrations/**`; a waiting run keeps its reservation), steer with `changes_scope: false` unless adding paths, merge only with `evidence.ok` and `base_contained`, plans ship one PR at the end, and hotfixes go as an urgent direct run. Sign-in wording now covers GitHub for external organisations.
 - The Swarm2 pane now shows the merge sub-steps of a run while it is merging.
 - The pane DELIVERY history shows one line per change (by PR, or merge SHA without a PR): its most decisive deployment, with superseded or duplicate rows folded into a "+N replaced" suffix.
 - The Swarm2 pane settles every finished deploy (superseded, outcome unknown, skipped) with a mark instead of the running spinner: a superseded row reads "superseded by" or "already live via" the newer deploy, and older rows of a change collapse once its newer deploy is live.
