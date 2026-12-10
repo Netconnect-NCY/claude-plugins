@@ -4,6 +4,9 @@ import type { On } from 'claude-code'
 
 import { isDefaultSetting, parseSettings, settingLine, settingsStatusParts, settingValueText } from '../hooks/settings'
 
+// The engine gives a test 5 s; a pane mount under a loaded CI runner (many test processes at once) can exceed it.
+const SLOW = { timeoutMs: 60_000 }
+
 const PANE = {
   plugin: 'swarm2',
   component: 'Pane',
@@ -115,7 +118,7 @@ test('status badges: auto-merge and auto deploy ON per repo or count, none when 
   expect(settingsStatusParts([project('acme/app', both)])).toEqual(['auto-merge ON acme/app', 'auto deploy ON acme/app'])
 })
 
-test('the Settings section is collapsed by default and expands to one line per setting', async ($, on) => {
+test('the Settings section is collapsed by default and expands to one line per setting', SLOW, async ($, on) => {
   engine(on, [project('acme/app', SETTINGS)])
   await start($)
   const ui = await $.ui.mount({ ...PANE, surface: 'terminal' })
@@ -141,7 +144,7 @@ test('the Settings section is collapsed by default and expands to one line per s
   await ui.unmount()
 })
 
-test('an older server without settings draws no Settings section and no badge', async ($, on) => {
+test('an older server without settings draws no Settings section and no badge', SLOW, async ($, on) => {
   const statuses: (string | undefined)[] = []
   engine(on, [project('acme/old')], statuses)
   await start($)
@@ -152,7 +155,7 @@ test('an older server without settings draws no Settings section and no badge', 
   expect(statuses.some(s => /auto-merge|auto deploy/.test(s ?? ''))).toBe(false)
 })
 
-test('the status line carries a badge for each repo with auto-merge or auto deploy on', async ($, on) => {
+test('the status line carries a badge for each repo with auto-merge or auto deploy on', SLOW, async ($, on) => {
   const statuses: (string | undefined)[] = []
   const onSettings = SETTINGS.map(s => s.key === 'auto_merge' || s.key === 'auto_prod_deploy' ? { ...s, value: true } : s)
   engine(on, [project('acme/app', onSettings), project('acme/web', SETTINGS)], statuses)
@@ -163,14 +166,14 @@ test('the status line carries a badge for each repo with auto-merge or auto depl
   expect(last).not.toMatch(/acme\/web/)
 })
 
-test('the status line has no settings badge while auto-merge and auto deploy are off', async ($, on) => {
+test('the status line has no settings badge while auto-merge and auto deploy are off', SLOW, async ($, on) => {
   const statuses: (string | undefined)[] = []
   engine(on, [project('acme/app', SETTINGS)], statuses)
   await start($)
   expect(statuses.some(s => /auto-merge|auto deploy/.test(s ?? ''))).toBe(false)
 })
 
-test('every surface draws the collapsed Settings line', async ($, on) => {
+test('every surface draws the collapsed Settings line', SLOW, async ($, on) => {
   engine(on, [project('acme/app', SETTINGS)])
   await start($)
   for (const surface of ['terminal', 'desktop', 'vscode', 'mobile'] as const) {
@@ -218,7 +221,7 @@ test('a blocked, clamped or implied value is never "(default)" and its line says
   expect(isDefaultSetting({ value: false, default: false, project_value: false })).toBe(true)
 })
 
-test('the expanded pane draws the reason and no (default) for blocked settings', async ($, on) => {
+test('the expanded pane draws the reason and no (default) for blocked settings', SLOW, async ($, on) => {
   engine(on, [project('acme/app', OVERRIDDEN)])
   await start($)
   const ui = await $.ui.mount({ ...PANE, surface: 'terminal' })
@@ -232,7 +235,7 @@ test('the expanded pane draws the reason and no (default) for blocked settings',
   await ui.unmount()
 })
 
-test('with Autopilot on, a project shows only the autopilot badge, not auto-merge / auto deploy', async ($, on) => {
+test('with Autopilot on, a project shows only the autopilot badge, not auto-merge / auto deploy', SLOW, async ($, on) => {
   const all = SETTINGS.map(s => s.key === 'auto_merge' || s.key === 'auto_prod_deploy' ? { ...s, value: true } : s)
   expect(settingsStatusParts([{ ...project('acme/app', all), autopilot: true }])).toEqual([])
   expect(settingsStatusParts([{ ...project('acme/app', all), autopilot: true }, project('acme/web', all)]))

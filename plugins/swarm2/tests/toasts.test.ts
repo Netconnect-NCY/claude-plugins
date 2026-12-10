@@ -3,7 +3,7 @@ import { describe, expect, test } from 'claude-code/testing'
 import type { Account, Deployment, Message, Run } from '../types'
 import {
   accountKey, accountToastFor, attentionToasts, deploymentKey, deploymentToastFor, MAX_MESSAGE_TOASTS, messageToasts, oneLine, runKey,
-  toastFor,
+  TERMINAL, toastFor,
 } from '../hooks/toasts'
 
 const pending: Run = {
@@ -199,4 +199,8 @@ describe('observation toasts', () => {
       expect(deploymentToastFor(deploymentKey(done), done)).toBeNull()
     }
   })
+})
+
+test('the run states that end a run (the server\'s TERMINAL_RUN_STATUSES): the pane draws no spinner for them', () => {
+  expect([...TERMINAL].sort()).toEqual(['blocked', 'cancelled', 'failed', 'interrupted', 'succeeded'])
 })

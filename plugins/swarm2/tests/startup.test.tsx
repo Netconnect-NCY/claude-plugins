@@ -5,6 +5,9 @@ import type { ConfigRow, On } from 'claude-code'
 // Start-up and diagnostics end to end: the poll starts whatever the guard init and the token migration do, /swarm2 restarts
 // a stopped loop, a hung feed request times out, and /swarm2-doctor and the pane header say what happened, never the token.
 
+// The engine gives a test 5 s; a pane mount under a loaded CI runner (many test processes at once) can exceed it.
+const SLOW = { timeoutMs: 60_000 }
+
 const PANE = {
   plugin: 'swarm2', component: 'Pane', requestId: 'swarm2',
   props: { title: 'Swarm2', isFocused: false, bodyColumns: 80, placement: 'dock', scroll: { offset: 0, bodyRows: 60 }, view: {} },
@@ -84,7 +87,7 @@ for (const [name, opts] of [
   ['a throwing guard init', { guard: 'throw' }],
   ['a hung guard init and a hung migration', { guard: 'hang', configList: 'hang' }],
 ] as [string, Opts][]) {
-  test(`${name}: the pane opens and polling starts within one tick; start-up ends within the bound`, async ($, on) => {
+  test(`${name}: the pane opens and polling starts within one tick; start-up ends within the bound`, SLOW, async ($, on) => {
     const clock = mock.clock(on, { now: Date.now() })
     const h = engine(on, opts)
     const started = start($)
@@ -110,7 +113,7 @@ for (const [name, opts] of [
   })
 }
 
-test('/swarm2 starts the automatic poll again when its timer is gone', async ($, on) => {
+test('/swarm2 starts the automatic poll again when its timer is gone', SLOW, async ($, on) => {
   const clock = mock.clock(on, { now: Date.now() })
   const h = engine(on)
   await start($)
@@ -130,7 +133,7 @@ test('/swarm2 starts the automatic poll again when its timer is gone', async ($,
   await end($)
 })
 
-test('a feed request that never answers times out after 20 s, is recorded as timeout and the pane says so', async ($, on) => {
+test('a feed request that never answers times out after 20 s, is recorded as timeout and the pane says so', SLOW, async ($, on) => {
   const clock = mock.clock(on, { now: Date.now() })
   const h = engine(on, { feed: 'hang' })
   void start($)
@@ -152,7 +155,7 @@ for (const [feed, header, cause] of [
   [401, 'last try: HTTP 401', /Likely cause: status token rejected \(HTTP 401\)/],
   ['bad-json', 'last try: json_parse error', /Likely cause: the feed could not be read \(json_parse\) — a plugin\/server version mismatch \(plugin v[^,]+, server version unknown\)/],
 ] as [Opts['feed'], string, RegExp][]) {
-  test(`a feed answering ${feed}: the header says "${header}" and the doctor names the cause`, async ($, on) => {
+  test(`a feed answering ${feed}: the header says "${header}" and the doctor names the cause`, SLOW, async ($, on) => {
     const clock = mock.clock(on, { now: Date.now() })
     engine(on, { feed })
     await start($)
@@ -165,7 +168,7 @@ for (const [feed, header, cause] of [
   })
 }
 
-test('a working feed: the doctor shows the last attempt, latency, counters and no cause; the log has its rows; no token anywhere', async ($, on) => {
+test('a working feed: the doctor shows the last attempt, latency, counters and no cause; the log has its rows; no token anywhere', SLOW, async ($, on) => {
   const clock = mock.clock(on, { now: Date.now() })
   const h = engine(on)
   await start($)

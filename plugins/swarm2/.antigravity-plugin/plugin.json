@@ -1,7 +1,7 @@
 {
   "name": "swarm2",
   "displayName": "Swarm2",
-  "version": "0.6.336",
+  "version": "0.6.337",
   "description": "Swarm2 in Antigravity: the Swarm2 MCP server (Keycloak OAuth), the working-with-swarm2 skill, and a guard that keeps code changes to Swarm2 repos on Swarm2 runs.",
   "author": {
     "name": "Netconnect-NCY",

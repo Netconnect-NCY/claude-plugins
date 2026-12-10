@@ -29,7 +29,7 @@ import { autopilotRowLabel, autopilotStatusPart } from './autopilot'
 import { parseRouting, routingLine } from './routing'
 import { ciLine, ciQueueText, delivering, parseCi, parseTrain } from './ci'
 import { ciGithubJobText, ciGithubText, ciHeaderText, ciJobResourcesText, ciJobText, ciResourcesText, ciStatsText, parseCiOverview } from './ci-overview'
-import { deliverySection } from './delivery'
+import { deliverySection, moving } from './delivery'
 import { trainLines } from './train-lines'
 import { deploySummaryText, inFlight, lifecycleLine, parseDeploy, parseLifecycle, releaseLines } from './lifecycle'
 import { isDefaultSetting, parseSettings, settingLine, settingsStatusParts } from './settings'
@@ -38,12 +38,12 @@ import type {
   Message, ProjectRow, QueueEntry, Run, UsageWindow, WaitingForPaths,
 } from '../types'
 import {
-  accountKey, accountToastFor, attentionToasts, visibleAttention, outdatedLatest, deploymentKey, deploymentPhase, deploymentToastFor, messageToasts, oneLine, runKey,
+  accountKey, accountToastFor, attentionToasts, visibleAttention, outdatedLatest, deploymentKey, deploymentToastFor, messageToasts, oneLine, runKey,
   TERMINAL, toastFor,
 } from './toasts'
 
 /** Keep equal to .claude-plugin/plugin.json `version` (a test checks it); shown in the pane's footer. */
-export const PLUGIN_VERSION = '0.6.336'
+export const PLUGIN_VERSION = '0.6.337'
 
 /** PROD for the production host; custom servers show their configured host. */
 export function environmentLabel(base: string): { name: string; host: string } {
@@ -64,7 +64,6 @@ const CONTROL_GRACE_MS = 2 * 60_000
 let lastControl: Feed | null = null
 let lastControlAt = 0
 const PHASES = ['queued', 'preparing', 'executing', 'verifying', 'pushing', 'publishing', 'merging', 'done']
-const DEPLOY_DONE = new Set(['succeeded', 'failed', 'cancelled'])
 const FRAMES = ['⠋', '⠙', '⠹', '⠸', '⠼', '⠴', '⠦', '⠧', '⠇', '⠏']
 const SHOWN_MESSAGES = 5
 
@@ -455,7 +454,7 @@ function toastChanges($: EngineInterface, f: Feed, messagesKnown: boolean): void
 function statusLine(f: Feed, env = '', local = false): string | undefined {
   const waiting = f.runs.filter(r => r.status === 'waiting_quota').length
   const active = f.runs.filter(r => isActive(r) && r.status !== 'waiting_quota').length + f.others.reduce((n, o) => n + o.active_runs, 0)
-  const deploying = f.deployments.filter(d => !DEPLOY_DONE.has(d.status) && deploymentPhase(d) !== 'awaiting_approval').length
+  const deploying = f.deployments.filter(moving).length
   const tight = f.accounts
     .flatMap(a => a.windows.map(w => ({ a, w })))
     .filter(x => x.w.used_pct !== null)
@@ -475,7 +474,7 @@ function statusLine(f: Feed, env = '', local = false): string | undefined {
 
 function anyActive(f: Feed): boolean {
   return f.runs.some(r => isActive(r) && r.status !== 'waiting_quota') || f.others.some(o => o.active_runs > 0) || f.accounts.some(a => a.in_use > 0)
-    || f.deployments.some(d => !DEPLOY_DONE.has(d.status) && deploymentPhase(d) !== 'awaiting_approval')
+    || f.deployments.some(moving)
 }
 
 function setSpinner($: EngineInterface, on: boolean): void {

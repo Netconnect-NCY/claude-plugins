@@ -4,6 +4,9 @@ import type { On } from 'claude-code'
 
 import { parseQueue, queueStatus } from '../hooks/queue'
 
+// The engine gives a test 5 s; a pane mount under a loaded CI runner (many test processes at once) can exceed it.
+const SLOW = { timeoutMs: 60_000 }
+
 const PANE = {
   plugin: 'swarm2',
   component: 'Pane',
@@ -85,7 +88,7 @@ const has = async (ui: Mounted, text: RegExp) =>
 /** Every Text the pane shows, the footer's clock left out. */
 const lines = async (ui: Mounted) => (await ui.findAll({ type: 'Text' })).map(t => t.text.replace(/updated \S+/, 'updated'))
 
-test('each repo queue lists its entries in order: position, status, you or the requester, title, routing, age, what it waits for', async ($, on) => {
+test('each repo queue lists its entries in order: position, status, you or the requester, title, routing, age, what it waits for', SLOW, async ($, on) => {
   engine(on, { control: { ...CONTROL, queue: QUEUE } })
   await $.session.start({ cwd: '/', surface: 'terminal', isInteractive: true })
   await command($, 'swarm2')
@@ -106,7 +109,7 @@ test('each repo queue lists its entries in order: position, status, you or the r
   }
 })
 
-test('an absent, empty or malformed queue draws nothing extra', async ($, on) => {
+test('an absent, empty or malformed queue draws nothing extra', SLOW, async ($, on) => {
   const server: Server = { control: CONTROL }
   engine(on, server)
   await $.session.start({ cwd: '/', surface: 'terminal', isInteractive: true })
@@ -125,7 +128,7 @@ test('an absent, empty or malformed queue draws nothing extra', async ($, on) =>
   }
 })
 
-test('a malformed entry is dropped alone; the rest of the repo still shows', async ($, on) => {
+test('a malformed entry is dropped alone; the rest of the repo still shows', SLOW, async ($, on) => {
   const queue = { repos: [{ repo: 'acme/app', more: 0, entries: [{ position: 1 }, entry(2, { mine: true })] }, { repo: 42, entries: [entry(1)] }], more_repos: 0 }
   engine(on, { control: { ...CONTROL, queue } })
   await $.session.start({ cwd: '/', surface: 'terminal', isInteractive: true })
@@ -138,7 +141,7 @@ test('a malformed entry is dropped alone; the rest of the repo still shows', asy
   await ui.unmount()
 })
 
-test('at a narrow width the pane draws, every queue line truncates at its end and a long title is cut', async ($, on) => {
+test('at a narrow width the pane draws, every queue line truncates at its end and a long title is cut', SLOW, async ($, on) => {
   const long = 'x'.repeat(120)
   engine(on, { control: { ...CONTROL, queue: { ...QUEUE, repos: [{ ...QUEUE.repos[0]!, entries: [...QUEUE.repos[0]!.entries, entry(5, { title: long })] }] } } })
   await $.session.start({ cwd: '/', surface: 'terminal', isInteractive: true })

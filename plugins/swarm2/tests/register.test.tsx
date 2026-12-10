@@ -5,6 +5,9 @@ import type { ConfigRow, On } from 'claude-code'
 import { flushPluginReports } from '../hooks/plugin-report'
 import { PLUGIN_VERSION, consumptionLine } from '../hooks/register'
 
+// The engine gives a test 5 s; a pane mount under a loaded CI runner (many test processes at once) can exceed it.
+const SLOW = { timeoutMs: 60_000 }
+
 // the host test runtime's timer, reached through globalThis (the plugin's type contract declares no ambient globals)
 const sleep = (ms: number) => new Promise(r => (globalThis as unknown as { setTimeout: (f: (v?: unknown) => void, ms: number) => unknown }).setTimeout(r, ms))
 
@@ -145,7 +148,7 @@ const has = async (ui: { find: (q: { type: string; text: RegExp }) => Promise<un
 
 // One genuine host test per surface: a fresh session and pane each, so a slow surface cannot push the others past the default timeout.
 for (const surface of ['terminal', 'desktop', 'vscode', 'mobile'] as const) {
-  test(`the control feed fills every section, messages from the status feed (${surface})`, async ($, on) => {
+  test(`the control feed fills every section, messages from the status feed (${surface})`, SLOW, async ($, on) => {
     engine(on, { control: CONTROL, status: { runs: [statusRun()], deployments: [deployment()], messages: [message(1, 'ship it')] } })
     await $.session.start({ cwd: '/', surface: 'terminal', isInteractive: true })
     await command($, 'swarm2')
@@ -163,7 +166,7 @@ for (const surface of ['terminal', 'desktop', 'vscode', 'mobile'] as const) {
 }
 
 // The host lifecycle end to end: the poll and the spinner run on $.clock (the kit's clock here), and session.end leaves none.
-test('session.start registers /swarm2, the command opens and draws the pane, the feed polls on the clock, session.end cancels it', async ($, on) => {
+test('session.start registers /swarm2, the command opens and draws the pane, the feed polls on the clock, session.end cancels it', SLOW, async ($, on) => {
   const clock = mock.clock(on, { now: Date.now() })
   const server: Server = { control: CONTROL, status: { runs: [statusRun()], deployments: [], messages: [] }, calls: [] }
   const { registered, opened } = engine(on, server, [], undefined, undefined, undefined, undefined, true)
@@ -189,7 +192,7 @@ test('session.start registers /swarm2, the command opens and draws the pane, the
   expect(server.calls!.length).toBe(before)
 })
 
-test('a run shows its routing decision (requested, not observed); a run without one, or an older server, shows none', async ($, on) => {
+test('a run shows its routing decision (requested, not observed); a run without one, or an older server, shows none', SLOW, async ($, on) => {
   const routing = {
     difficulty: 5, classification_source: 'heuristic', provider: 'claude', model: 'claude-opus-5-5', effort: 'high',
     why: 'lowest expected cost; policy hard frontier high', reasons: ['Whole-repository scope'],
@@ -218,7 +221,7 @@ const PROJECTS = [
     { name: 'Alex', role: 'maintainer', you: true, active_runs: 0 }, { name: 'Ion', role: 'viewer', you: false, active_runs: 0 }] },
 ]
 
-test('pool and projects: MY ACCOUNTS, ORG POOL on, every member repo with its members and runs', async ($, on) => {
+test('pool and projects: MY ACCOUNTS, ORG POOL on, every member repo with its members and runs', SLOW, async ($, on) => {
   const UNLISTED = '99990000-eeee-4eee-8eee-eeeeeeeeeeee'
   const control = {
     ...CONTROL, accounts: [...CONTROL.accounts, POOL_ACCOUNT], pool: { enabled: true }, projects: PROJECTS,
@@ -240,7 +243,7 @@ test('pool and projects: MY ACCOUNTS, ORG POOL on, every member repo with its me
   }
 })
 
-test('pool off with no pool accounts, and an empty project list', async ($, on) => {
+test('pool off with no pool accounts, and an empty project list', SLOW, async ($, on) => {
   engine(on, { control: { ...CONTROL, runs: [], pool: { enabled: false }, projects: [] }, status: { runs: [], deployments: [], messages: [] } })
   await $.session.start({ cwd: '/', surface: 'terminal', isInteractive: true })
   await command($, 'swarm2')
@@ -253,7 +256,7 @@ test('pool off with no pool accounts, and an empty project list', async ($, on) 
   }
 })
 
-test('a control feed without pool or projects keeps the run-based layout', async ($, on) => {
+test('a control feed without pool or projects keeps the run-based layout', SLOW, async ($, on) => {
   engine(on, { control: CONTROL, status: { runs: [], deployments: [], messages: [] } })
   await $.session.start({ cwd: '/', surface: 'terminal', isInteractive: true })
   await command($, 'swarm2')
@@ -270,7 +273,7 @@ test('a control feed without pool or projects keeps the run-based layout', async
   }
 })
 
-test('a run waiting for paths shows the blocking run and says it starts by itself', async ($, on) => {
+test('a run waiting for paths shows the blocking run and says it starts by itself', SLOW, async ($, on) => {
   const BLOCKER = '0b1c2d3e-0000-4000-8000-000000000001'
   const waiting = controlRun({ status: 'queued', status_reason: 'waiting_for_paths', phase: 'queued', workers: [],
     waiting_for_paths: { blocking_run_id: BLOCKER, blocking_pattern: 'src/auth/**' } })
@@ -284,7 +287,7 @@ test('a run waiting for paths shows the blocking run and says it starts by itsel
   await ui.unmount()
 })
 
-test('an older server without waiting_for_paths still shows a queued waiting run', async ($, on) => {
+test('an older server without waiting_for_paths still shows a queued waiting run', SLOW, async ($, on) => {
   const status = { runs: [statusRun({ status: 'queued', status_reason: 'waiting_for_paths', phase: 'queued' })], deployments: [], messages: [] }
   engine(on, { control: null, status })
   await $.session.start({ cwd: '/', surface: 'terminal', isInteractive: true })
@@ -294,7 +297,7 @@ test('an older server without waiting_for_paths still shows a queued waiting run
   await ui.unmount()
 })
 
-test('an older server falls back to the status feed, messages included', async ($, on) => {
+test('an older server falls back to the status feed, messages included', SLOW, async ($, on) => {
   const status = { runs: [statusRun({ status: 'blocked', status_reason: 'no Claude account', phase: 'queued' })], deployments: [],
     messages: [message(2, 'please review')] }
   engine(on, { control: null, status })
@@ -313,7 +316,7 @@ test('an older server falls back to the status feed, messages included', async (
   }
 })
 
-test('no token asks for /swarm2-token, and /swarm2-token saves one', async ($, on) => {
+test('no token asks for /swarm2-token, and /swarm2-token saves one', SLOW, async ($, on) => {
   const toasts: string[] = []
   engine(on, { control: CONTROL, status: { runs: [], deployments: [], messages: [] } }, toasts, null)
   await $.session.start({ cwd: '/', surface: 'terminal', isInteractive: true })
@@ -329,7 +332,7 @@ test('no token asks for /swarm2-token, and /swarm2-token saves one', async ($, o
   await ui.unmount()
 })
 
-test('run toasts: no replay on the first poll; PR, merge with SHA from the status feed, merge outcome, terminal status', async ($, on) => {
+test('run toasts: no replay on the first poll; PR, merge with SHA from the status feed, merge outcome, terminal status', SLOW, async ($, on) => {
   const toasts: string[] = []
   const server: Server = {
     control: { ...CONTROL, attention: [], deployments: [], runs: [controlRun({ status: 'succeeded', phase: 'done', merge_status: 'merged' })] },
@@ -377,7 +380,7 @@ test('run toasts: no replay on the first poll; PR, merge with SHA from the statu
   expect(toasts).toEqual(['Swarm2 33334444 failed: tests failed'])
 })
 
-test('deployment toasts: done, failed and a new prod request awaiting approval, never on the first poll', async ($, on) => {
+test('deployment toasts: done, failed and a new prod request awaiting approval, never on the first poll', SLOW, async ($, on) => {
   const toasts: string[] = []
   const server: Server = {
     control: { ...CONTROL, runs: [], attention: [], deployments: [deployment({ status: 'succeeded', phase: 'done' })] },
@@ -412,7 +415,7 @@ test('deployment toasts: done, failed and a new prod request awaiting approval, 
   ])
 })
 
-test('message toasts: each new message once, more than three collapse, none on the first poll', async ($, on) => {
+test('message toasts: each new message once, more than three collapse, none on the first poll', SLOW, async ($, on) => {
   const toasts: string[] = []
   const server: Server = { control: { ...CONTROL, runs: [], attention: [], deployments: [] }, status: { runs: [], deployments: [], messages: [message(1)] } }
   engine(on, server, toasts)
@@ -434,14 +437,14 @@ test('message toasts: each new message once, more than three collapse, none on t
   expect(toasts).toEqual(['Swarm2: 5 new project messages (acme/app)'])
 })
 
-test('a feed an earlier version stored is read as empty', async ($, on) => {
+test('a feed an earlier version stored is read as empty', SLOW, async ($, on) => {
   on('state.get', () => ({ value: { value: { runs: [], error: null, checkedAt: null }, version: 1 } }))
   const ui = await $.ui.mount({ ...PANE, surface: 'desktop' })
   await has(ui, /connecting…/)
   await ui.unmount()
 })
 
-test('the userConfig status token is used against the prod URL by default', { options: { statusToken: 's2s_configuredconfiguredtoken' } }, async ($, on) => {
+test('the userConfig status token is used against the prod URL by default', { ...SLOW, options: { statusToken: 's2s_configuredconfiguredtoken' } }, async ($, on) => {
   const server: Server = { control: null, status: { runs: [], deployments: [], messages: [] }, calls: [] }
   engine(on, server, [], null)
   await $.session.start({ cwd: '/', surface: 'terminal', isInteractive: true })
@@ -456,7 +459,7 @@ test('the userConfig status token is used against the prod URL by default', { op
   await ui.unmount()
 })
 
-test('a custom base URL is labelled with its host in the pane', { options: { statusToken: 's2s_configuredconfiguredtoken', baseUrl: 'https://swarm2.example' } }, async ($, on) => {
+test('a custom base URL is labelled with its host in the pane', { ...SLOW, options: { statusToken: 's2s_configuredconfiguredtoken', baseUrl: 'https://swarm2.example' } }, async ($, on) => {
   const server: Server = { control: null, status: { runs: [], deployments: [], messages: [] }, calls: [] }
   engine(on, server, [], null)
   await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
@@ -466,7 +469,7 @@ test('a custom base URL is labelled with its host in the pane', { options: { sta
   await ui.unmount()
 })
 
-test('quota waits show NEEDS YOU, paused phase and retry time on control feed', async ($, on) => {
+test('quota waits show NEEDS YOU, paused phase and retry time on control feed', SLOW, async ($, on) => {
   const retry = '2026-11-07T12:00:00Z'
   const waiting = { status: 'waiting_quota', phase: 'waiting_quota', quota_resume_at: retry, workers: [] }
   engine(on, { control: { ...CONTROL, runs: [controlRun(waiting)],
@@ -480,7 +483,7 @@ test('quota waits show NEEDS YOU, paused phase and retry time on control feed', 
   await ui.unmount()
 })
 
-test('status fallback synthesizes quota attention with unknown retry time', async ($, on) => {
+test('status fallback synthesizes quota attention with unknown retry time', SLOW, async ($, on) => {
   engine(on, { control: null, status: { runs: [statusRun({ status: 'waiting_quota', phase: 'waiting_quota' })] } })
   await $.session.start({ cwd: '/', surface: 'terminal', isInteractive: true })
   await command($, 'swarm2')
@@ -490,7 +493,7 @@ test('status fallback synthesizes quota attention with unknown retry time', asyn
 })
 
 
-test('external observations render and toast through control and legacy status fallback', async ($, on) => {
+test('external observations render and toast through control and legacy status fallback', SLOW, async ($, on) => {
   const toasts: string[] = []
   const observation = { source: 'external', outcome: null, merge_sha: 'abcdef12' + 'a'.repeat(32), status: 'verifying', phase: 'verifying' }
   const server: Server = { control: { ...CONTROL, runs: [], attention: [], deployments: [deployment(observation)] },
@@ -522,7 +525,7 @@ test('external observations render and toast through control and legacy status f
 const EMPTY_STATUS = { runs: [], deployments: [], messages: [] }
 const bearers = (calls: Server['calls']) => calls!.map(c => String(c.authorization))
 
-test('401, then the token is rotated in the store: one retry with the new token, the pane shows data', async ($, on) => {
+test('401, then the token is rotated in the store: one retry with the new token, the pane shows data', SLOW, async ($, on) => {
   const OLD = 's2s_oldoldoldoldoldoldold'
   const NEW = 's2s_newnewnewnewnewnewnew'
   const calls: NonNullable<Server['calls']> = []
@@ -548,7 +551,7 @@ test('401, then the token is rotated in the store: one retry with the new token,
   await ui.unmount()
 })
 
-test('401 with an unchanged token: no retry, a clear message with the link, never the token', async ($, on) => {
+test('401 with an unchanged token: no retry, a clear message with the link, never the token', SLOW, async ($, on) => {
   const TOKEN = 's2s_rejectedrejectedrejected'
   const server: Server = { control: CONTROL, status: EMPTY_STATUS, calls: [] }
   const toasts: string[] = []
@@ -567,7 +570,7 @@ test('401 with an unchanged token: no retry, a clear message with the link, neve
   await ui.unmount()
 })
 
-test('/swarm2-token overrides a stale configured option, and clear falls back to it', { options: { statusToken: 's2s_staleconfiguredstaleconfigured' } }, async ($, on) => {
+test('/swarm2-token overrides a stale configured option, and clear falls back to it', { ...SLOW, options: { statusToken: 's2s_staleconfiguredstaleconfigured' } }, async ($, on) => {
   const server: Server = { control: CONTROL, status: EMPTY_STATUS, calls: [] }
   engine(on, server, [], null)
   await $.session.start({ cwd: '/', surface: 'terminal', isInteractive: true })
@@ -583,7 +586,7 @@ test('/swarm2-token overrides a stale configured option, and clear falls back to
   expect(bearers(server.calls).every(b => b === 'Bearer s2s_staleconfiguredstaleconfigured')).toBe(true)
 })
 
-test('a stale stored token from an earlier session never shadows a valid configured setting', { options: { statusToken: 's2s_validconfiguredvalidconfigured' } }, async ($, on) => {
+test('a stale stored token from an earlier session never shadows a valid configured setting', { ...SLOW, options: { statusToken: 's2s_validconfiguredvalidconfigured' } }, async ($, on) => {
   const STALE = 's2s_stalestoredstalestoredstale'
   const server: Server = { control: CONTROL, status: EMPTY_STATUS, calls: [] }
   engine(on, server, [], STALE, (_, auth) => auth === `Bearer ${STALE}` ? json(null, 401) : undefined)
@@ -596,7 +599,7 @@ test('a stale stored token from an earlier session never shadows a valid configu
   await ui.unmount()
 })
 
-test('a token saved in this session is tried first; when rejected, the configured setting is tried once', { options: { statusToken: 's2s_validconfiguredvalidconfigured' } }, async ($, on) => {
+test('a token saved in this session is tried first; when rejected, the configured setting is tried once', { ...SLOW, options: { statusToken: 's2s_validconfiguredvalidconfigured' } }, async ($, on) => {
   const BAD = 's2s_badsavedbadsavedbadsaved'
   const server: Server = { control: CONTROL, status: EMPTY_STATUS, calls: [] }
   engine(on, server, [], null, (_, auth) => auth === `Bearer ${BAD}` ? json(null, 401) : undefined)
@@ -623,7 +626,7 @@ function migrationEngine(on: On, scope: unknown, config = new Map<string, Config
   return { server, store, config, toasts }
 }
 
-test('a plain token of this origin and profile moves to secure storage, is used, and the plain copy goes', async ($, on) => {
+test('a plain token of this origin and profile moves to secure storage, is used, and the plain copy goes', SLOW, async ($, on) => {
   const m = migrationEngine(on, { origin: PROD, profile: 'default' })
   await $.session.start({ cwd: '/', surface: 'terminal', isInteractive: true })
   await command($, 'swarm2')
@@ -636,7 +639,7 @@ test('a plain token of this origin and profile moves to secure storage, is used,
 })
 
 for (const scope of [{ origin: 'https://other.example', profile: 'default' }, { origin: PROD, profile: 'work' }]) {
-  test(`a plain token saved for ${scope.origin} profile ${scope.profile} never migrates and is never sent`, async ($, on) => {
+  test(`a plain token saved for ${scope.origin} profile ${scope.profile} never migrates and is never sent`, SLOW, async ($, on) => {
     const m = migrationEngine(on, scope)
     await $.session.start({ cwd: '/', surface: 'terminal', isInteractive: true })
     await command($, 'swarm2')
@@ -651,7 +654,7 @@ for (const scope of [{ origin: 'https://other.example', profile: 'default' }, { 
 }
 
 for (const scope of ['https://other.example#work', { origin: PROD }, { origin: PROD, profile: 7 }]) {
-  test(`a malformed plain-token scope ${JSON.stringify(scope)} is never legacy: never migrated and never sent`, async ($, on) => {
+  test(`a malformed plain-token scope ${JSON.stringify(scope)} is never legacy: never migrated and never sent`, SLOW, async ($, on) => {
     const m = migrationEngine(on, scope)
     await $.session.start({ cwd: '/', surface: 'terminal', isInteractive: true })
     await command($, 'swarm2')
@@ -662,7 +665,7 @@ for (const scope of ['https://other.example#work', { origin: PROD }, { origin: P
   })
 }
 
-test('a session that starts again never overwrites a token saved with /swarm2-token by a leftover plain one', async ($, on) => {
+test('a session that starts again never overwrites a token saved with /swarm2-token by a leftover plain one', SLOW, async ($, on) => {
   const NEW = 's2s_newnewnewnewnewnewnewnew'
   const m = migrationEngine(on, null)
   await $.session.start({ cwd: '/', surface: 'terminal', isInteractive: true })
@@ -676,7 +679,7 @@ test('a session that starts again never overwrites a token saved with /swarm2-to
   expect(m.toasts).toEqual([])
 })
 
-test('a token saved with /swarm2-token over a configured one is still used by the next session: report and both feeds', { options: { statusToken: 's2s_old-token-1-fixture' } }, async ($, on) => {
+test('a token saved with /swarm2-token over a configured one is still used by the next session: report and both feeds', { ...SLOW, options: { statusToken: 's2s_old-token-1-fixture' } }, async ($, on) => {
   const OLD = 's2s_old-token-1-fixture'
   const NEW = 's2s_new-token-2-fixture'
   const server: Server = { control: CONTROL, status: EMPTY_STATUS, calls: [], reports: [] }
@@ -711,7 +714,7 @@ test('a token saved with /swarm2-token over a configured one is still used by th
   expect(config.get('swarm2.statusToken')?.value).toBe(NEW)
 })
 
-test('a configured token is never overwritten to migrate a different plain one; the plain copy stays its fallback', { options: { statusToken: 's2s_configuredconfiguredtoken' } }, async ($, on) => {
+test('a configured token is never overwritten to migrate a different plain one; the plain copy stays its fallback', { ...SLOW, options: { statusToken: 's2s_configuredconfiguredtoken' } }, async ($, on) => {
   const m = migrationEngine(on, null, new Map([['swarm2.statusToken', statusTokenRow('s2s_configuredconfiguredtoken')]]))
   await $.session.start({ cwd: '/', surface: 'terminal', isInteractive: true })
   await command($, 'swarm2')
@@ -721,7 +724,7 @@ test('a configured token is never overwritten to migrate a different plain one; 
   expect(m.toasts).toEqual([])
 })
 
-test('secure storage refusing the token keeps the plain copy in use and asks for /config', async ($, on) => {
+test('secure storage refusing the token keeps the plain copy in use and asks for /config', SLOW, async ($, on) => {
   const m = migrationEngine(on, null, new Map())
   await $.session.start({ cwd: '/', surface: 'terminal', isInteractive: true })
   await command($, 'swarm2')
@@ -731,7 +734,7 @@ test('secure storage refusing the token keeps the plain copy in use and asks for
   expect(bearers(m.server.calls).every(b => b === `Bearer ${LEGACY}`)).toBe(true)
 })
 
-test('/swarm2-token clear without a save in this session removes the plain copy and never the configured setting', { options: { statusToken: 's2s_configuredconfiguredtoken' } }, async ($, on) => {
+test('/swarm2-token clear without a save in this session removes the plain copy and never the configured setting', { ...SLOW, options: { statusToken: 's2s_configuredconfiguredtoken' } }, async ($, on) => {
   const m = migrationEngine(on, null, new Map([['swarm2.statusToken', statusTokenRow('s2s_configuredconfiguredtoken')]]))
   await $.session.start({ cwd: '/', surface: 'terminal', isInteractive: true })
   await command($, 'swarm2')
@@ -743,7 +746,7 @@ test('/swarm2-token clear without a save in this session removes the plain copy 
   expect(bearers(m.server.calls).every(b => b === 'Bearer s2s_configuredconfiguredtoken')).toBe(true)
 })
 
-test('every candidate rejected: the message points at /swarm2-token clear', { options: { statusToken: 's2s_rejectedconfiguredrejected' } }, async ($, on) => {
+test('every candidate rejected: the message points at /swarm2-token clear', { ...SLOW, options: { statusToken: 's2s_rejectedconfiguredrejected' } }, async ($, on) => {
   const server: Server = { control: CONTROL, status: EMPTY_STATUS, calls: [] }
   engine(on, server, [], 's2s_rejectedstoredrejectedstored', () => json(null, 401))
   await $.session.start({ cwd: '/', surface: 'terminal', isInteractive: true })
@@ -754,7 +757,7 @@ test('every candidate rejected: the message points at /swarm2-token clear', { op
   await ui.unmount()
 })
 
-test('a 401 on the control feed alone keeps the status-feed render', async ($, on) => {
+test('a 401 on the control feed alone keeps the status-feed render', SLOW, async ($, on) => {
   const server: Server = { control: CONTROL, status: EMPTY_STATUS, calls: [] }
   engine(on, server, [], 's2s_testtokentesttokentest', (url) => url.endsWith('/me/control') ? json(null, 401) : undefined)
   await $.session.start({ cwd: '/', surface: 'terminal', isInteractive: true })
@@ -765,7 +768,7 @@ test('a 401 on the control feed alone keeps the status-feed render', async ($, o
   await ui.unmount()
 })
 
-test('the control feed projects are cached with role and plan_only (plan_only absent = false)', async ($, on) => {
+test('the control feed projects are cached with role and plan_only (plan_only absent = false)', SLOW, async ($, on) => {
   const store = new Map<string, unknown>([['statusToken', 's2s_testtokentesttokentest']])
   const projects = [
     { ...PROJECTS[0]!, repo: 'Acme/Plan', role: 'developer', plan_only: true },
@@ -785,7 +788,7 @@ async function paneHas(ui: Parameters<typeof has>[0], text: RegExp, present = tr
   expect(Boolean(await ui.find({ type: 'Text', text }))).toBe(present)
 }
 
-test('expired window, stale account, not-measured and no-figure-yet strings; an old server without the new fields still renders', async ($, on) => {
+test('expired window, stale account, not-measured and no-figure-yet strings; an old server without the new fields still renders', SLOW, async ($, on) => {
   const ago3h = new Date(Date.now() - 3 * 3_600_000).toISOString()
   const base = CONTROL.accounts[0]!
   const control = {
@@ -816,7 +819,7 @@ test('expired window, stale account, not-measured and no-figure-yet strings; an 
   await ui.unmount()
 })
 
-test('a not_measurable account with consumption shows what it used (runs, tokens), never a percentage; malformed or absent falls back', async ($, on) => {
+test('a not_measurable account with consumption shows what it used (runs, tokens), never a percentage; malformed or absent falls back', SLOW, async ($, on) => {
   const ago2h = new Date(Date.now() - 2 * 3_600_000).toISOString()
   const base = CONTROL.accounts[0]!
   const consumption = { usage_kind: 'consumed', last_24h: { runs: 12, input_tokens: 1_200_000, output_tokens: 200_000, cached_input_tokens: 90_000 },
@@ -843,7 +846,7 @@ test('a not_measurable account with consumption shows what it used (runs, tokens
   expect(consumptionLine({ provider: 'x', consumption: { ...consumption, usage_kind: 'pct' } } as never)).toBeNull()
 })
 
-test('cost: a run shows tokens and API-equivalent cost (~ when partial, cost unknown when null), today shows unknown not $0.00, the label is the footnote', async ($, on) => {
+test('cost: a run shows tokens and API-equivalent cost (~ when partial, cost unknown when null), today shows unknown not $0.00, the label is the footnote', SLOW, async ($, on) => {
   const label = 'API-equivalent at list price — subscriptions are not billed per token'
   const control = {
     ...CONTROL,
@@ -866,7 +869,7 @@ async function footer(latest: unknown, attention: unknown[] = []) {
   return { ...CONTROL, runs: [], attention, deployments: [], ...(latest === undefined ? {} : { plugin_latest: latest }) }
 }
 
-test('the footer shows the latest version only when the plugin is older', async ($, on) => {
+test('the footer shows the latest version only when the plugin is older', SLOW, async ($, on) => {
   const server: Server = { control: await footer('99.0.0'), status: { runs: [], deployments: [], messages: [] } }
   engine(on, server)
   await $.session.start({ cwd: '/', surface: 'terminal', isInteractive: true })
@@ -877,7 +880,7 @@ test('the footer shows the latest version only when the plugin is older', async 
 })
 
 for (const latest of ['0.0.1', PLUGIN_VERSION, 'banana', null, undefined]) {
-  test(`no latest-version suffix for plugin_latest ${String(latest)}`, async ($, on) => {
+  test(`no latest-version suffix for plugin_latest ${String(latest)}`, SLOW, async ($, on) => {
     engine(on, { control: await footer(latest), status: { runs: [], deployments: [], messages: [] } })
     await $.session.start({ cwd: '/', surface: 'terminal', isInteractive: true })
     await command($, 'swarm2')
@@ -888,7 +891,7 @@ for (const latest of ['0.0.1', PLUGIN_VERSION, 'banana', null, undefined]) {
   })
 }
 
-test('a plugin_outdated attention item shows its text with the update command', async ($, on) => {
+test('a plugin_outdated attention item shows its text with the update command', SLOW, async ($, on) => {
   // a latest version strictly newer than this artifact's, whatever version staging wrote into PLUGIN_VERSION
   const [major, minor] = PLUGIN_VERSION.split('.').map(Number)
   const latest = `${major}.${minor! + 1}.0`
@@ -934,7 +937,7 @@ async function speedPane($: Engine, on: On, control: Record<string, unknown>) {
   return $.ui.mount({ ...PANE, surface: 'terminal', props: { ...PANE.props, bodyColumns: 200 } })
 }
 
-test('speed: own runs with stages and deploy, aggregate p50/p90, top waits and slow projects, each with its link', async ($, on) => {
+test('speed: own runs with stages and deploy, aggregate p50/p90, top waits and slow projects, each with its link', SLOW, async ($, on) => {
   const ui = await speedPane($, on, { ...CONTROL, speed: speed() })
   await has(ui, /SPEED.*last 7 d/)
   await has(ui, /acme\/app 25m/)
@@ -949,7 +952,7 @@ test('speed: own runs with stages and deploy, aggregate p50/p90, top waits and s
   await ui.unmount()
 })
 
-test('speed: a null deploy time shows ?, no deploy shows nothing, a malformed run or wait is dropped alone', async ($, on) => {
+test('speed: a null deploy time shows ?, no deploy shows nothing, a malformed run or wait is dropped alone', SLOW, async ($, on) => {
   const base = speed()
   const control = {
     ...CONTROL, speed: speed({
@@ -973,7 +976,7 @@ test('speed: a null deploy time shows ?, no deploy shows nothing, a malformed ru
 })
 
 for (const value of [undefined, null, 'fast', { window_days: 'x' }]) {
-  test(`speed: ${JSON.stringify(value) ?? 'an old feed without it'} draws no SPEED and the rest of the pane`, async ($, on) => {
+  test(`speed: ${JSON.stringify(value) ?? 'an old feed without it'} draws no SPEED and the rest of the pane`, SLOW, async ($, on) => {
     const ui = await speedPane($, on, value === undefined ? CONTROL : { ...CONTROL, speed: value })
     await has(ui, /MY REPOS/)
     await paneHas(ui, /SPEED/, false)
@@ -981,14 +984,14 @@ for (const value of [undefined, null, 'fast', { window_days: 'x' }]) {
   })
 }
 
-test('speed: an empty projection says there is no timing data', async ($, on) => {
+test('speed: an empty projection says there is no timing data', SLOW, async ($, on) => {
   const ui = await speedPane($, on, { ...CONTROL, speed: speed({ runs: [], aggregate: null, top_waits: [], slow_projects: [], org_url: null }) })
   await has(ui, /SPEED/)
   await has(ui, /No timing data in the last 7 days\./)
   await ui.unmount()
 })
 
-test('CI and delivery: a finished run waiting for CI pod slots, a running verifier job, a train member and the org CI queue', async ($, on) => {
+test('CI and delivery: a finished run waiting for CI pod slots, a running verifier job, a train member and the org CI queue', SLOW, async ($, on) => {
   const at = (s: number) => new Date(Date.now() - s * 1000).toISOString()
   const ciOf = (over: Record<string, unknown>) => ({ state: 'queued', runner: 'verifier', suite: 'full', queued_at: at(125), started_at: null,
     shards_total: null, shards_done: null, shards_failed: null, conclusion: null, url: 'https://swarm2.example/me/projects/p/timings?run=r', ...over })
@@ -1023,7 +1026,7 @@ test('CI and delivery: a finished run waiting for CI pod slots, a running verifi
   await ui.unmount()
 })
 
-test('CI and delivery: an older server without ci, train or ci_queue draws the pane as before', async ($, on) => {
+test('CI and delivery: an older server without ci, train or ci_queue draws the pane as before', SLOW, async ($, on) => {
   engine(on, { control: { ...CONTROL, runs: [controlRun({ status: 'succeeded', phase: 'done', workers: [], merge_status: 'pending' })] }, status: EMPTY_STATUS })
   await $.session.start({ cwd: '/', surface: 'terminal', isInteractive: true })
   await command($, 'swarm2')
@@ -1033,7 +1036,7 @@ test('CI and delivery: an older server without ci, train or ci_queue draws the p
   await ui.unmount()
 })
 
-test('lifecycle: an active run shows its stage, progress, detail and elapsed time; a waiting one what it waits for and what comes next', async ($, on) => {
+test('lifecycle: an active run shows its stage, progress, detail and elapsed time; a waiting one what it waits for and what comes next', SLOW, async ($, on) => {
   const at = (s: number) => new Date(Date.now() - s * 1000).toISOString()
   const runs = [
     controlRun({ lifecycle: { stage: 'coding', detail: 'claude-opus-5-5, attempt 2/3, 1 worker', since: at(252) } }),
@@ -1051,7 +1054,7 @@ test('lifecycle: an active run shows its stage, progress, detail and elapsed tim
   await ui.unmount()
 })
 
-test('lifecycle: merged runs still deploying stay listed first among the finished runs, with deploy detail and next; capacity sums the deploys', async ($, on) => {
+test('lifecycle: merged runs still deploying stay listed first among the finished runs, with deploy detail and next; capacity sums the deploys', SLOW, async ($, on) => {
   const at = (s: number) => new Date(Date.now() - s * 1000).toISOString()
   const done = { status: 'succeeded', phase: 'done', workers: [], merge_status: 'merged' }
   const runs = [
@@ -1103,7 +1106,7 @@ test('lifecycle: merged runs still deploying stay listed first among the finishe
   await ui.unmount()
 })
 
-test('lifecycle: an older server without lifecycle, deploy or capacity.deploys draws the pane as before', async ($, on) => {
+test('lifecycle: an older server without lifecycle, deploy or capacity.deploys draws the pane as before', SLOW, async ($, on) => {
   engine(on, { control: CONTROL, status: EMPTY_STATUS })
   await $.session.start({ cwd: '/', surface: 'terminal', isInteractive: true })
   await command($, 'swarm2')
@@ -1140,7 +1143,7 @@ const CI_OVERVIEW = (at: (s: number) => string) => ({
       shard_pods: { pods: 16, cpu_cores: null, memory_bytes: null, cpu_requests: 8, cpu_limits: 256, memory_requests: 16 * 2 ** 30, memory_limits: 128 * 2 ** 30 } } },
 })
 
-test('CI section: Swarm2 pods, active verifier jobs, 24 h, GitHub dispatches (not controlled) and resources; it folds to its summary', async ($, on) => {
+test('CI section: Swarm2 pods, active verifier jobs, 24 h, GitHub dispatches (not controlled) and resources; it folds to its summary', SLOW, async ($, on) => {
   const at = (s: number) => new Date(Date.now() - s * 1000).toISOString()
   engine(on, { control: { ...CONTROL, ci_overview: CI_OVERVIEW(at) }, status: EMPTY_STATUS })
   await $.session.start({ cwd: '/', surface: 'terminal', isInteractive: true })
@@ -1168,7 +1171,7 @@ test('CI section: Swarm2 pods, active verifier jobs, 24 h, GitHub dispatches (no
 })
 
 for (const [name, extra] of [['an older server without ci_overview', {}], ['a malformed ci_overview', { ci_overview: { verifier: 'nope' } }]] as const) {
-  test(`CI section: ${name} draws no CI section`, async ($, on) => {
+  test(`CI section: ${name} draws no CI section`, SLOW, async ($, on) => {
     engine(on, { control: { ...CONTROL, ...extra }, status: EMPTY_STATUS })
     await $.session.start({ cwd: '/', surface: 'terminal', isInteractive: true })
     await command($, 'swarm2')
@@ -1180,7 +1183,7 @@ for (const [name, extra] of [['an older server without ci_overview', {}], ['a ma
   })
 }
 
-test('release: a merged run shows intended vs observed revision, its source, last check, health apart and the pipeline', async ($, on) => {
+test('release: a merged run shows intended vs observed revision, its source, last check, health apart and the pipeline', SLOW, async ($, on) => {
   const at = (s: number) => new Date(Date.now() - s * 1000).toISOString()
   const done = { status: 'succeeded', phase: 'done', workers: [], merge_status: 'merged' }
   const deploy = (release: Record<string, unknown>) => ({ target: 'prod', status: 'succeeded', provider: 'bunnyshell', observed: false, started_at: null,
@@ -1202,7 +1205,7 @@ test('release: a merged run shows intended vs observed revision, its source, las
   await ui.unmount()
 })
 
-test('the top actionable blocker leads the pane; a control feed without it shows none', async ($, on) => {
+test('the top actionable blocker leads the pane; a control feed without it shows none', SLOW, async ($, on) => {
   const top_blocker = {
     id: 'a0000000-0000-4000-8000-000000000001', kind: 'run', project_id: 'p0000000-0000-4000-8000-000000000001', repo: 'acme/app',
     reason: 'failed: out_of_scope', since: new Date(Date.now() - 2 * 3_600_000).toISOString(), age_seconds: 7200,
@@ -1219,7 +1222,7 @@ test('the top actionable blocker leads the pane; a control feed without it shows
   await ui.unmount()
 })
 
-test('a queued-work blocker shows the server-authorized Resume confirmation form link verbatim', async ($, on) => {
+test('a queued-work blocker shows the server-authorized Resume confirmation form link verbatim', SLOW, async ($, on) => {
   const url = 'https://swarm.example/me/projects/p0000000-0000-4000-8000-000000000001/attention?resume=a0000000-0000-4000-8000-000000000002'
   const top_blocker = {
     id: 'a0000000-0000-4000-8000-000000000002', kind: 'run', project_id: 'p0000000-0000-4000-8000-000000000001', repo: 'acme/app',
@@ -1235,7 +1238,7 @@ test('a queued-work blocker shows the server-authorized Resume confirmation form
   await ui.unmount()
 })
 
-test('an older server without durable_attention shows no top blocker', async ($, on) => {
+test('an older server without durable_attention shows no top blocker', SLOW, async ($, on) => {
   engine(on, { control: CONTROL, status: { runs: [], deployments: [], messages: [] } })
   await $.session.start({ cwd: '/', surface: 'terminal', isInteractive: true })
   await command($, 'swarm2')

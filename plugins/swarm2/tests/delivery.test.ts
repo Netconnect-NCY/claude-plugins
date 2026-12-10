@@ -1,6 +1,6 @@
 import { expect, test } from 'claude-code/testing'
 
-import { deliveryRow, deliverySection, deliverySummary, legacyRow, stamp } from '../hooks/delivery'
+import { deliveryRow, deliverySection, deliverySummary, legacyRow, moving, settled, stamp } from '../hooks/delivery'
 import type { Deployment } from '../types'
 
 // Local wall-clock times, so the expected HH:MM do not depend on the machine's time zone.
@@ -73,29 +73,88 @@ test('a feed from an older server, without the DELIVERY fields, still renders th
   for (const k of ['source', 'outcome', 'merge_sha'] as const) delete old[k]
   expect(deliveryRow(old, NOW, false)).toEqual(legacyRow(old, NOW))
   expect(deliveryRow(old, NOW, false)).toMatchObject({ mark: '✓', color: 'green', text: 'Netconnect-NCY/swarm2-mcp → prod 00:45' })
+  expect(legacyRow(dep({ status: 'superseded', reason: ALREADY }), NOW)).toMatchObject({ mark: '↷', dim: true })
+  expect(legacyRow(dep({ status: 'succeeded', reason: 'skipped: no deployable changes' }), NOW)).toMatchObject({ mark: '•', dim: true })
   expect(deliveryRow(dep({ status: 'failed', phase: 'failed', reason: 'timeout' }), NOW, true).text).toBe('Netconnect-NCY/swarm2-mcp → prod failed · timeout')
   expect(deliverySection([old], NOW).header).toBeNull()
 })
 
-test('superseded and cancelled deploys are settled: dim bullet, no spinner, plain words', () => {
-  const liveWith = live({ pr_number: 886, merge_sha: 'b'.repeat(40), finished_at: at(3, 55), carried: { count: 1, pr_numbers: [863] } })
-  const dup = dep({ status: 'superseded', phase: 'done', reason: 'already_live', pr_number: 886, merge_sha: 'b'.repeat(40), started_at: at(3, 55) })
-  expect(deliveryRow(dup, NOW, false, [dup])).toEqual({ mark: '•', color: undefined, dim: true,
-    text: '03:55 #886 · duplicate record, already live (03:55)' })
-  const older = dep({ status: 'superseded', phase: 'done', pr_number: 863, merge_sha: 'c'.repeat(40), started_at: at(3, 36) })
-  expect(deliveryRow(older, NOW, false, [older, liveWith])).toMatchObject({ mark: '•', dim: true,
-    text: '03:36 #863 · went live with #886 at 03:55' })
-  const cancelled = { ...older, status: 'cancelled' }
-  expect(deliveryRow(cancelled, NOW, false, [cancelled, liveWith]).text).toBe('03:36 #863 · went live with #886 at 03:55')
-  expect(deliveryRow(older, NOW, false, [older]).text).toBe('03:36 #863 · superseded')
-  expect(deliveryRow(cancelled, NOW, false, [cancelled])).toMatchObject({ mark: '•', text: '03:36 #863 · cancelled' })
+const ALREADY = 'already_live: the target\'s deployed revision equals the merge SHA (deployment 1f2e3d4c)'
+const BRANCH = 'superseded: branch moved; Autopilot retargeted to main (deployment 9a8b7c6d)'
+
+test('a superseded duplicate reads "already live via" the live deploy: dim ↷, never a spinner', () => {
+  const liveWith = live({ pr_number: 886, merge_sha: 'b'.repeat(40), finished_at: at(3, 55) })
+  const dup = dep({ status: 'superseded', phase: 'done', reason: ALREADY, pr_number: 886, merge_sha: 'b'.repeat(40), started_at: at(3, 55) })
+  expect(deliveryRow(dup, NOW, false, [dup, liveWith])).toEqual({ mark: '↷', color: undefined, dim: true,
+    text: '03:55 #886 · already live via #886 at 03:55' })
+  expect(deliveryRow(dup, NOW, false, [dup])).toMatchObject({ mark: '↷', dim: true, text: '03:55 #886 · already live via an earlier deploy' })
+  expect(deliveryRow({ ...dup, reason: 'already_live' }, NOW, false, [dup])).toMatchObject({ mark: '↷', dim: true })
 })
 
-test('a duplicate already_live record is hidden when the same change has a succeeded row; running rows keep the spinner', () => {
+test('a superseded deploy reads "superseded by" the newer deploy that went live, else its reason, never a spinner', () => {
+  const liveWith = live({ pr_number: 886, merge_sha: 'b'.repeat(40), finished_at: at(3, 55), carried: { count: 1, pr_numbers: [863] } })
+  const older = dep({ status: 'superseded', phase: 'done', reason: BRANCH, pr_number: 863, merge_sha: 'c'.repeat(40), started_at: at(3, 36) })
+  expect(deliveryRow(older, NOW, false, [older, liveWith])).toEqual({ mark: '↷', color: undefined, dim: true,
+    text: '03:36 #863 · superseded by #886 at 03:55' })
+  expect(deliveryRow(older, NOW, false, [older])).toMatchObject({ mark: '↷', dim: true, text: '03:36 #863 · superseded by a newer deploy' })
+  expect(deliveryRow({ ...older, reason_text: 'superseded by a newer deploy' }, NOW, false, [older]).text)
+    .toBe('03:36 #863 · superseded by a newer deploy')
+})
+
+test('a cancelled deploy is settled: dim bullet, no spinner, plain words', () => {
+  const liveWith = live({ pr_number: 886, merge_sha: 'b'.repeat(40), finished_at: at(3, 55), carried: { count: 1, pr_numbers: [863] } })
+  const cancelled = dep({ status: 'cancelled', phase: 'failed', pr_number: 863, merge_sha: 'c'.repeat(40), started_at: at(3, 36) })
+  expect(deliveryRow(cancelled, NOW, false, [cancelled, liveWith]).text).toBe('03:36 #863 · went live with #886 at 03:55')
+  expect(deliveryRow(cancelled, NOW, false, [cancelled])).toMatchObject({ mark: '•', dim: true, text: '03:36 #863 · cancelled' })
+})
+
+test('an unknown outcome is settled with a "?" mark, not a spinner', () => {
+  expect(deliveryRow(dep({ status: 'outcome_unknown', phase: 'outcome_unknown', pr_number: 870, started_at: at(2, 10) }), NOW, false))
+    .toEqual({ mark: '?', color: 'red', dim: false, text: '02:10 #870 · outcome unknown' })
+})
+
+test('a succeeded record skipped by the server ("skipped: no deployable changes") is a dim bullet and counts as skipped, not live', () => {
+  const skipped = dep({ status: 'succeeded', phase: 'done', reason: 'skipped: no deployable changes', pr_number: 871, started_at: at(1, 5),
+    finished_at: at(1, 6) })
+  expect(deliveryRow(skipped, NOW, false, [skipped])).toEqual({ mark: '•', color: undefined, dim: true,
+    text: '01:05 #871 · skipped: no deployable changes' })
+  expect(settled(skipped)).toBe(true)
+  expect(deliverySummary([skipped, live()], NOW)).toBe('DELIVERY · 24 h: 1 live · 1 skipped · 0 failed · median merge→live 8m')
+})
+
+test('every finished deploy state has a mark and no spinner; running and waiting ones keep the spinner', () => {
+  for (const status of ['succeeded', 'failed', 'cancelled', 'superseded', 'outcome_unknown']) {
+    const row = deliveryRow(live({ status: status as Deployment['status'] }), NOW, false)
+    expect(row.mark).not.toBeNull()
+    expect(settled(dep({ status: status as Deployment['status'] }))).toBe(true)
+  }
+  for (const status of ['queued', 'blocked', 'deploying', 'verifying']) {
+    expect(settled(dep({ status: status as Deployment['status'] }))).toBe(false)
+    expect(deliveryRow(dep({ status: status as Deployment['status'], phase: status, pr_number: 907, started_at: at(0, 51) }), NOW, false).mark).toBeNull()
+  }
+  expect(deliveryRow(dep({ status: 'awaiting_approval', phase: 'awaiting_approval', pr_number: 907, started_at: at(0, 51) }), NOW, false).mark).toBe('⏸')
+  // a waiting row never counts as moving, whatever phase the server sends with it
+  expect(moving(dep({ status: 'awaiting_approval', phase: 'queued', pr_number: 907 }))).toBe(false)
+  expect(moving(dep({ status: 'deploying', phase: 'deploying', pr_number: 907 }))).toBe(true)
+})
+
+test('once a newer deploy of the same change is live, older settled rows of it collapse; failures stay', () => {
   const ok = live({ pr_number: 886, merge_sha: 'b'.repeat(40), finished_at: at(3, 55) })
-  const dup = dep({ status: 'superseded', reason: 'already_live', pr_number: 886, merge_sha: 'b'.repeat(40), started_at: at(3, 55) })
-  expect(deliverySection([ok, dup], NOW).rows).toHaveLength(1)
-  expect(deliverySection([dup], NOW).rows).toHaveLength(1)
-  expect(deliveryRow(dep({ status: 'deploying', phase: 'verifying', pr_number: 907, started_at: at(0, 51) }), NOW, false))
-    .toMatchObject({ mark: null, color: 'yellow', text: '00:51 #907 · verifying 2m' })
+  const dup = dep({ status: 'superseded', reason: ALREADY, pr_number: 886, merge_sha: 'b'.repeat(40), started_at: at(3, 55) })
+  const older = dep({ status: 'superseded', reason: BRANCH, pr_number: 886, merge_sha: 'd'.repeat(40), started_at: at(3, 30) })
+  const stuck = dep({ status: 'deploying', phase: 'deploying', pr_number: 886, merge_sha: 'e'.repeat(40), started_at: at(3, 40) })
+  const failed = dep({ status: 'failed', phase: 'failed', pr_number: 886, merge_sha: 'f'.repeat(40), started_at: at(3, 20), reason_text: 'failed: timed out' })
+  const waiting = dep({ status: 'awaiting_approval', phase: 'awaiting_approval', pr_number: 886, merge_sha: 'a'.repeat(40), started_at: at(3, 58),
+    reason: 'autopilot_awaiting_ci' })
+  const section = deliverySection([ok, dup, older, stuck, failed, waiting], NOW)
+  // the superseded and waiting duplicates collapse; the still-moving deploy stays, with the spinner the status line counts
+  expect(section.rows.map(r => r.mark)).toEqual(['✓', null, '✗'])
+  expect(section.rows[0]!.text).toStartWith('03:55 #886 ')
+  expect(section.rows[2]!.text).toBe('03:20 #886 · failed: timed out')
+  // a newer failure is not hidden by the live deploy that followed it
+  const later = dep({ status: 'failed', phase: 'failed', pr_number: 900, started_at: at(4, 0), reason_text: 'failed: timed out' })
+  expect(deliverySection([ok, later], NOW).rows).toHaveLength(2)
+  // a deploy that started after the live one finished is not an older row
+  const next = dep({ status: 'deploying', phase: 'deploying', pr_number: 886, merge_sha: 'g'.repeat(40), started_at: at(4, 1) })
+  expect(deliverySection([ok, next], NOW).rows.map(r => r.mark)).toEqual([null, '✓'])
 })
