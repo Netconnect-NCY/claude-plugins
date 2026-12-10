@@ -1,6 +1,6 @@
 # Changelog
 
-## 0.6.338
+## 0.6.339
 
 - The plugin's tests also run under plain `bun test plugins/swarm2/tests`: a Bun preload stands in for `claude-code/testing` and checks each engine test against one `claude plugin test` run.
 - Versions and the changelog are assembled at publication: each change adds a `changes/<slug>.md` fragment, and the
