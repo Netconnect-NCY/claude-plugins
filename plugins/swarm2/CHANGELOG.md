@@ -1,6 +1,6 @@
 # Changelog
 
-## 0.6.344
+## 0.6.345
 
 - The plugin's tests also run under plain `bun test plugins/swarm2/tests`: a Bun preload stands in for `claude-code/testing` and checks each engine test against one `claude plugin test` run.
 - Versions and the changelog are assembled at publication: each change adds a `changes/<slug>.md` fragment, and the
@@ -10,6 +10,7 @@
 - The Swarm2 pane now shows the merge sub-steps of a run while it is merging.
 - The pane DELIVERY history shows one line per change (by PR, or merge SHA without a PR): its most decisive deployment, with superseded or duplicate rows folded into a "+N replaced" suffix.
 - The Swarm2 pane settles every finished deploy (superseded, outcome unknown, skipped) with a mark instead of the running spinner: a superseded row reads "superseded by" or "already live via" the newer deploy, and older rows of a change collapse once its newer deploy is live.
+- `swarm_plan_resume` takes `widening.blocks`: widen only the named blocks (their paths are merged with yours) instead of giving every resumed and pending block the union, which could reserve most of the repository.
 - Toasts show their severity: a coloured symbol and the project's short name lead the text (🟢 ok 10 s, 🔵 info 8 s, 🟡 warning 20 s, 🔴 problem 30 s), classified by `severityOf(kind, status)` in `hooks/toasts.ts`. The ok, warning and problem durations are plugin settings (`toast_ok_ms`, `toast_warn_ms`, `toast_problem_ms`). Hovering holds a toast; clicking removes it.
 
 ## 0.6.4
