@@ -212,6 +212,8 @@ export type RunRouting = {
 
 /** branch_scope: the branches the member may target (null = unrestricted; absent from older servers). */
 export type ProjectMember = { name: string; role: string; you: boolean; active_runs: number; branch_scope?: string[] | null }
+export type PathConflictMode = 'wait' | 'auto' | 'parallel_rebase'
+
 /** members is capped (the viewer, active members and owners first); more_members counts the rest. role is the viewer's
  * (viewer | developer | maintainer | owner); capabilities their effective rights there, absent from servers before roles. */
 export type ProjectRow = {
@@ -230,6 +232,11 @@ export type ProjectRow = {
   settings?: SettingEntry[]
   /** merge train summary, only when the project's merge_mode is train; absent otherwise and on older servers */
   train?: { line: string; waiting: number; held: boolean; detail?: unknown }
+  /** delivery modes for the project line; absent on older servers */
+  merge_mode?: 'per_pr' | 'train'
+  train_batch_max?: number
+  train_max_wait_minutes?: number
+  ci_source?: 'github' | 'verifier' | 'auto'
 }
 
 /** One effective project setting (docs/contracts/control-feed.d.ts): value === default means the default is in effect. */
@@ -328,6 +335,8 @@ export type QueueEntry = {
   retry_at: string | null
   /** the run's created_at (age = now - since) */
   since: string
+  /** waiting on a whole-repository ('**') claim: the project's path_conflict_mode; absent on older servers */
+  blocker_conflict_mode?: PathConflictMode
 }
 
 /** entries is capped at 20; more counts the unfinished runs beyond them */

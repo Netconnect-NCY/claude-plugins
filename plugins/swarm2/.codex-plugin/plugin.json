@@ -1,6 +1,6 @@
 {
   "name": "swarm2",
-  "version": "0.6.347",
+  "version": "0.6.348",
   "description": "Swarm2 MCP with Keycloak OAuth and the working-with-swarm2 skill for planning, delegating and following remote coding work.",
   "author": {
     "name": "Netconnect-NCY",

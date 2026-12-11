@@ -3,7 +3,7 @@
   "plugins": [
     {
       "name": "swarm2",
-      "version": "0.6.347",
+      "version": "0.6.348",
       "source": {
         "source": "git-subdir",
         "url": "https://github.com/Netconnect-NCY/claude-plugins.git",
