@@ -1,5 +1,6 @@
 import type { Deployment } from '../types'
 import { deploymentPhase, observationLabel, oneLine } from './toasts'
+import { formatDuration } from './pane/format'
 
 // The DELIVERY section of the pane (README "Pane"): one summary line and one row per change (its most
 // decisive deployment, the others folded into a "+N replaced" suffix), newest first. Pure: the pane
@@ -39,10 +40,7 @@ export function stamp(iso: string | null | undefined, now: number): string {
 
 /** A duration as 45s, 8m or 1h07. */
 export function span(ms: number): string {
-  const s = Math.max(0, Math.round(ms / 1000))
-  if (s < 60) return `${s}s`
-  if (s < 3600) return `${Math.round(s / 60)}m`
-  return `${Math.floor(s / 3600)}h${two(Math.round((s % 3600) / 60) % 60)}`
+  return formatDuration(Math.max(0, ms))
 }
 
 /** True when the server sent any DELIVERY field for the row. */

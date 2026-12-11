@@ -1,3 +1,5 @@
+import { formatDuration } from './pane/format'
+
 // Account usage windows in the pane: when an expired window resets next, and how long a quota cooldown has left.
 // Pure helpers (tested in test/plugin/window-status.test.ts); register.tsx only renders their output.
 
@@ -31,12 +33,7 @@ export function nextFixedReset(name: string, resetsAt: string | null, now: numbe
 
 /** "2h05", "42m", "30s"; "" for a negative or invalid duration. */
 export function durationLeft(ms: number): string {
-  if (!Number.isFinite(ms) || ms < 0) return ''
-  const s = Math.round(ms / 1000)
-  if (s < 60) return `${s}s`
-  if (s < 3600) return `${Math.round(s / 60)}m`
-  const h = Math.floor(s / 3600), m = Math.round((s % 3600) / 60)
-  return m === 60 ? `${h + 1}h00` : `${h}h${m < 10 ? `0${m}` : m}`
+  return formatDuration(ms)
 }
 
 /**

@@ -310,10 +310,30 @@ Do not edit version fields (`.claude-plugin`, `.codex-plugin`, `.antigravity-plu
 `CHANGELOG.md` in a change. Add one bullet in `changes/<slug>.md` instead; the publisher stamps the version and folds the
 fragments into the published changelog (see `changes/README.md`).
 
+## Pane layout
+
+The pane body is a fixed number of rows (`bodyRows`) and is laid out against that budget, top to bottom:
+
+1. **Header**: the environment badge with a roll-up (`2 need you · 1 running · 1 waiting for quota · 1 deploying`, or `idle`). When
+   the feed is older than 30 s the header adds `⚠ stale 1m`; the warnings (local edits ON, the feed's error) follow.
+2. **NEEDS YOU** (with the top blocker): never cut, whatever the budget. A link in an item wraps instead of being cut.
+3. **Sections**, most important first when rows are short: MY REPOS (runs), MY ACCOUNTS and ORG POOL, the queue, delivery
+   (ship), CI, then the smaller ones (other people's runs, speed, messages, capacity). Each takes a line budget and, when it gets
+   less than it wants, is cut at the end with a dim `+N more` line. With 40 rows or more a blank row separates the sections;
+   sections that do not fit at all are counted in a final `+N more sections` line.
+4. **Footer**, pinned at the bottom: one line per active repo (three at most, the rest counted) with its conflict mode, autopilot,
+   auto-merge, merge mode and `plan_only`; then `updated HH:MM · plugin vX   ▸ legend`.
+
+The folds work as before: CI and each repo's settings fold and unfold by pressing their line. A line that ends in a link and is too
+long for the pane drops the link whole rather than showing half of it. Toasts, the status line, the 5 s poll, the 30 s stale
+mark and reconnect are unchanged. Durations ("45s", "8m", "1h07", "2d03") come from one formatter and long names are cut in the
+middle or at the end by shared helpers (`hooks/pane/format.ts`).
+
 ## Pane legend
 
-The bottom of the pane shows one dim `? legend` line. Press it to expand the legend (at most 8 lines); press it again to
-fold it. The colours (defined in `hooks/legend.ts`):
+The footer ends with a dim `▸ legend` toggle. Press it to expand the legend (at most 8 lines); press it again to fold it. The
+state words, marks and colours are defined once, in `hooks/pane/legend.ts`, and every section asks it for a state instead of
+picking a colour. With `NO_COLOR` set every colour is off and the marks and words still say the same. The colours:
 
 - Account dot: green healthy; yellow cooling, degraded or a usage window at 80% or more; red exhausted or invalid (re-link);
   no colour when unknown.

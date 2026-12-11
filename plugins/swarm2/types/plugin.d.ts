@@ -222,6 +222,10 @@ export type ProjectRow = {
   autopilot?: boolean
   /** Autopilot on, but one of its three settings was changed individually since; absent on older servers (treat as false) */
   autopilot_drifted?: boolean
+  /** the project's plan_only switch; absent on older servers (treat as false) */
+  plan_only?: boolean
+  /** the project's path conflict mode; absent on older servers (treat as auto) */
+  path_conflict_mode?: 'wait' | 'parallel_rebase' | 'auto'
   /** the project's effective settings for this viewer, read-only, in a fixed order; absent on older servers (hooks/settings.ts) */
   settings?: SettingEntry[]
   /** merge train summary, only when the project's merge_mode is train; absent otherwise and on older servers */

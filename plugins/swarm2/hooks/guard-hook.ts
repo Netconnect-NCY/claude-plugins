@@ -13,6 +13,7 @@ import { postToSwarm2 } from './connection'
 import { deadline } from './deadline'
 import type { Deadline } from './deadline'
 import { reportPluginState } from './plugin-report'
+import { setNoColor } from './pane/legend'
 
 export const PROJECTS_KEY = 'guardProjects'
 export const AUDIT_KEY = 'localEditsAudit'
@@ -264,12 +265,13 @@ export async function setLocal(
 }
 
 /** At session start: the home directory (for `~` in commands) and the SWARM2_LOCAL_EDITS opt-out of an automated
- * environment, which is audited like the command. */
+ * environment, which is audited like the command. The same call reads NO_COLOR for the pane (pane/legend.ts). */
 export async function initGuard($: EngineInterface): Promise<void> {
   try {
-    const out = await $.process.run(['sh', '-c', 'printf "%s\\n%s" "$HOME" "${SWARM2_LOCAL_EDITS:-}"'], { timeoutMs: 3000 })
+    const out = await $.process.run(['sh', '-c', 'printf "%s\\n%s\\n%s" "$HOME" "${SWARM2_LOCAL_EDITS:-}" "${NO_COLOR:-}"'], { timeoutMs: 3000 })
     if (out.exitCode === 0) {
-      const [h, env] = out.stdout.split('\n')
+      const [h, env, noColor] = out.stdout.split('\n')
+      if (noColor !== undefined) setNoColor(noColor)
       home = h && h.startsWith('/') ? normalizePath(h) : null
       if (envAllowsLocal(env) && !envOverride) {
         // a plan_only project refuses the env override for non-owners; setLocal reports the refusal

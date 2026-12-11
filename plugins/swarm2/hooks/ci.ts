@@ -1,3 +1,4 @@
+import { formatDuration } from './pane/format'
 import type { Run, RunCi, RunTrain } from '../types'
 
 // A run's CI and merge-train delivery in one short pane line (the control feed's Run.ci / Run.train, docs/contracts/control-feed.d.ts):
@@ -50,11 +51,7 @@ export function parseTrain(value: unknown): RunTrain | undefined {
 
 /** "45s", "2m", "1m40s", "1h05": how long a CI job has waited or run (seconds shown under ten minutes). */
 export function elapsed(ms: number): string {
-  const s = Math.max(0, Math.round(ms / 1000))
-  if (s < 60) return `${s}s`
-  if (s < 600) return s % 60 ? `${Math.floor(s / 60)}m${String(s % 60).padStart(2, '0')}s` : `${s / 60}m`
-  if (s < 3600) return `${Math.round(s / 60)}m`
-  return `${Math.floor(s / 3600)}h${String(Math.round((s % 3600) / 60)).padStart(2, '0')}`
+  return formatDuration(Math.max(0, ms), true)
 }
 
 const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? '' : 's'}`

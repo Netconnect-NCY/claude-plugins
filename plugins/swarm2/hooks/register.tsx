@@ -20,32 +20,30 @@ import {
   snapshot,
 } from './diagnostics'
 import type { ErrorClass, RequestRecord, StartupSteps, TokenSource } from './diagnostics'
-import { accountUsersLabel } from './account-users'
-import { cooldownProgress, durationLeft, nextFixedReset } from './window-status'
-import { baselineText, costFootnote, runCostText, todayCostText } from './cost'
-import { dependencyLine, parseQueue, queueRouting, queueStatus, queueTitle } from './queue'
-import { parseTopBlocker, topBlockerLines, type TopBlocker } from './top-blocker'
-import { autopilotRowLabel, autopilotStatusPart } from './autopilot'
-import { parseRouting, routingLine } from './routing'
-import { ciLine, ciQueueText, delivering, parseCi, parseTrain } from './ci'
-import { ciGithubJobText, ciGithubText, ciHeaderText, ciJobResourcesText, ciJobText, ciResourcesText, ciStatsText, parseCiOverview } from './ci-overview'
-import { deliverySection, moving } from './delivery'
-import { trainLines } from './train-lines'
-import { USAGE_CRITICAL_PCT, USAGE_WARN_PCT, legendLines } from './legend'
-import { deploySummaryText, inFlight, lifecycleLine, parseDeploy, parseLifecycle, releaseLines } from './lifecycle'
-import { isDefaultSetting, parseSettings, settingLine, settingsStatusParts } from './settings'
-import type {
-  Account, Attention, ConflictRisk, ControlSpeed, ControlSpeedProject, ControlSpeedRun, ControlSpeedStage, ControlSpeedWait, Deployment, Feed,
-  Message, ProjectRow, QueueEntry, Run, UsageWindow, WaitingForPaths,
-} from '../types'
+import { parseTopBlocker, type TopBlocker } from './top-blocker'
+import { autopilotStatusPart } from './autopilot'
+import { parseRouting } from './routing'
+import { parseCi, parseTrain } from './ci'
+import { parseCiOverview } from './ci-overview'
+import { parseQueue } from './queue'
+import { parseSpeed } from './pane/speed'
+import { moving } from './delivery'
+import { parseDeploy, parseLifecycle } from './lifecycle'
+import { settingsStatusParts } from './settings'
+import { paint } from './pane/legend'
+import { preparePane } from './pane/input'
+import { layoutPane } from './pane/layout'
+import type { Line, Span, Toggle } from './pane/line'
+import { isActive, short, windowLabel } from './pane/text'
+import type { Attention, Deployment, Feed, Message, Run, WaitingForPaths } from '../types'
 import {
-  accountKey, accountToastFor, attentionToasts, visibleAttention, outdatedLatest, deploymentKey, deploymentPhase, deploymentToastFor, messageToasts, oneLine, runKey,
+  accountKey, accountToastFor, attentionToasts, visibleAttention, outdatedLatest, deploymentKey, deploymentPhase, deploymentToastFor, messageToasts, runKey,
   TERMINAL, toastFor, attentionRepo, attentionToastText, DEFAULT_TOAST_MS, runToastStatus, severityOf, styleToast, toastDurations,
   type Severity,
 } from './toasts'
 
 /** Keep equal to .claude-plugin/plugin.json `version` (a test checks it); shown in the pane's footer. */
-export const PLUGIN_VERSION = '0.6.346'
+export const PLUGIN_VERSION = '0.6.347'
 
 /** PROD for the production host; custom servers show their configured host. */
 export function environmentLabel(base: string): { name: string; host: string } {
@@ -58,16 +56,13 @@ const PANE = 'swarm2'
 const TITLE = 'Swarm2'
 const POLL_MS = 5000
 const SPIN_MS = 120
-const STALE_MS = 30_000
 // an older server has no /me/control yet: try it again this often
 const CONTROL_RETRY_MS = 5 * 60_000
 // After a transient control-feed failure, the last full feed is shown (marked "reconnecting…") for this long.
 const CONTROL_GRACE_MS = 2 * 60_000
 let lastControl: Feed | null = null
 let lastControlAt = 0
-const PHASES = ['queued', 'preparing', 'executing', 'verifying', 'pushing', 'publishing', 'merging', 'done']
 const FRAMES = ['⠋', '⠙', '⠹', '⠸', '⠼', '⠴', '⠦', '⠧', '⠇', '⠏']
-const SHOWN_MESSAGES = 5
 
 const EMPTY: Feed = {
   source: null, accounts: [], runs: [], others: [], attention: [], deployments: [], messages: [], capacity: null, pool: null,
@@ -139,204 +134,9 @@ export function disposePoll(): void {
   spinner = null
 }
 
-function short(id: string): string {
-  return id.slice(0, 8)
-}
-
-function phaseBar(phase: string, failed: boolean): string {
-  if (failed) return '[ failed ]'
-  if (phase === 'waiting_quota') return '[ paused ]'
-  const i = Math.max(0, PHASES.indexOf(phase))
-  const done = Math.round(((i + 1) / PHASES.length) * 8)
-  return '[' + '#'.repeat(done) + '-'.repeat(8 - done) + ']'
-}
-
-function pctBar(pct: number, cells = 5): string {
-  const full = Math.max(0, Math.min(cells, Math.round((pct / 100) * cells)))
-  return '▓'.repeat(full) + '░'.repeat(cells - full)
-}
-
-function two(n: number): string {
-  return n < 10 ? `0${n}` : String(n)
-}
-
-function clock(iso: string | null): string {
-  if (!iso) return '?'
-  const d = new Date(iso)
-  if (Number.isNaN(d.getTime())) return '?'
-  const days = (d.getTime() - Date.now()) / 86_400_000
-  if (days > 1) return ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'][d.getDay()] ?? '?'
-  return `${two(d.getHours())}:${two(d.getMinutes())}`
-}
-
-function ago(iso: string | null): string {
-  if (!iso) return ''
-  const s = Math.max(0, Math.round((Date.now() - new Date(iso).getTime()) / 1000))
-  if (s < 60) return `${s}s`
-  if (s < 3600) return `${Math.round(s / 60)}m`
-  return `${Math.floor(s / 3600)}h${two(Math.round((s % 3600) / 60))}`
-}
-
-function money(n: number): string {
-  return `$${n.toFixed(2)}`
-}
-
-function tokens(n: number): string {
-  if (n >= 1_000_000) return `${(n / 1_000_000).toFixed(1)}M`
-  if (n >= 1_000) return `${Math.round(n / 1_000)}k`
-  return String(n)
-}
-
-const PROVIDER_NAMES: Record<string, string> = { antigravity: 'Antigravity', deepseek: 'DeepSeek', xai: 'xAI', qwen: 'Qwen', anthropic: 'Claude', openai: 'Codex', glm: 'GLM', kimi: 'Kimi', gemini: 'Gemini' }
-const nonNegative = (v: unknown): number | null => typeof v === 'number' && Number.isFinite(v) && v >= 0 ? v : null
-
-/** The "used" line of an account without a usage measurement (e.g. Antigravity), from the server's `consumption` field:
- * metered runs and tokens (input + output) of the last 24 h, then 7 d, then the last use. Never a percentage of a limit.
- * Null when the server sent no well-formed consumption (an older server, or a measured account). */
-export function consumptionLine(a: Pick<Account, 'provider' | 'consumption'>, now = Date.now()): string | null {
-  const c = a.consumption as unknown as Record<string, unknown> | undefined
-  if (!c || typeof c !== 'object' || c.usage_kind !== 'consumed') return null
-  const win = (v: unknown) => {
-    const w = v as Record<string, unknown> | null | undefined
-    const runs = nonNegative(w?.runs), input = nonNegative(w?.input_tokens), output = nonNegative(w?.output_tokens)
-    return runs === null || input === null || output === null ? null : { runs, tok: input + output }
-  }
-  const day = win(c.last_24h), week = win(c.last_7d)
-  if (!day || !week) return null
-  const name = PROVIDER_NAMES[a.provider] ?? a.provider
-  const runs = (n: number) => `${n} run${n === 1 ? '' : 's'}`
-  const last = typeof c.last_used_at === 'string' && Number.isFinite(Date.parse(c.last_used_at))
-    ? ` · last ${ago(new Date(Math.min(Date.parse(c.last_used_at), now)).toISOString())} ago` : ''
-  return `${name}: ${runs(day.runs)} · ${tokens(day.tok)} tok (24 h) · ${runs(week.runs)} · ${tokens(week.tok)} tok (7 d)${last}`
-}
-
-function windowLabel(w: UsageWindow): string {
-  if (w.name === '_quota') return 'quota cooldown'
-  if (w.name === 'primary') return 'primary window'
-  if (w.name === 'secondary') return 'secondary window'
-  return w.name.replace(/^five_hour$|^5h$/, '5h').replace(/^seven_day$|^7d$/, '7d')
-}
-
-function accountColor(a: Account): string | undefined {
-  if (a.health === 'exhausted' || a.health === 'invalid') return 'red'
-  if (a.health === 'cooling' || a.health === 'degraded' || a.windows.some(w => (w.used_pct ?? 0) >= USAGE_WARN_PCT)) return 'yellow'
-  if (a.health === 'ok') return 'green'
-  return undefined
-}
-
-/** "waiting for paths held by run X": the id and pattern come only when the server showed them; an older server sends the bare reason. */
-export function waitingLine(w: WaitingForPaths | null | undefined): string {
-  if (!w) return 'Waiting for paths held by another run; it starts automatically, do not resubmit'
-  return `Waiting for paths${w.blocking_pattern ? ` ${w.blocking_pattern}` : ''} held by run ${short(w.blocking_run_id)}${riskText(w.conflict_risk, 'waits')}; it starts automatically, do not resubmit`
-}
-
-/** " · waits: risk 86/100 high — <first reason>" (or "parallel"): why auto mode waited or started next to another run. */
-export function riskText(risk: ConflictRisk | null | undefined, decision: 'waits' | 'parallel'): string {
-  if (!risk || typeof risk.score !== 'number') return ''
-  const why = Array.isArray(risk.reasons) && typeof risk.reasons[0] === 'string' ? ` — ${risk.reasons[0].replace(/\s*\(run [0-9a-f-]{8}[0-9a-f-]*,?/i, ' (').slice(0, 90)}` : ''
-  return ` · ${decision}: risk ${risk.score}/100 ${risk.band}${why}`
-}
-
-const SPEED_MAX = 5
-const speedText = (v: unknown, max: number): string | null => (typeof v === 'string' ? v.replace(/[\u0000-\u001f\u007f]+/g, ' ').trim().slice(0, max) || null : null)
-const seconds = (v: unknown): number | null => (typeof v === 'number' && Number.isFinite(v) && v >= 0 ? v : null)
-const speedRecord = (v: unknown): Record<string, unknown> | null =>
-  v !== null && typeof v === 'object' && !Array.isArray(v) ? (v as Record<string, unknown>) : null
-/** Only absolute http(s) links are drawn; anything else is dropped. */
-const link = (v: unknown): string | null => {
-  const s = speedText(v, 500)
-  return s && /^https?:\/\/\S+$/.test(s) ? s : null
-}
-const list = <T,>(v: unknown, one: (x: unknown) => T | null, max = SPEED_MAX): T[] =>
-  Array.isArray(v) ? v.flatMap(x => { const y = one(x); return y ? [y] : [] }).slice(0, max) : []
-
-function speedStage(value: unknown): ControlSpeedStage | null {
-  const v = speedRecord(value)
-  const stage = speedText(v?.stage, 60)
-  const count = seconds(v?.count)
-  const p50 = seconds(v?.p50)
-  const p90 = seconds(v?.p90)
-  return stage && count && p50 !== null && p90 !== null ? { stage, count, p50, p90 } : null
-}
-
-function speedRun(value: unknown): ControlSpeedRun | null {
-  const v = speedRecord(value)
-  const run_id = speedText(v?.run_id, 64)
-  const repo = speedText(v?.repo, 200)
-  const total = seconds(v?.total_seconds)
-  const url = link(v?.url)
-  if (!v || !run_id || !repo || total === null || !url) return null
-  const d = speedRecord(v.deploy)
-  const status = speedText(d?.status, 40)
-  return {
-    run_id, repo, outcome: speedText(v.outcome, 40) ?? 'unknown', total_seconds: total, stages: list(v.stages, speedStage, 20),
-    deploy: d && status ? { seconds: seconds(d.seconds), status, environment: speedText(d.environment, 60) } : null, url,
-  }
-}
-
-function speedWait(value: unknown): ControlSpeedWait | null {
-  const v = speedRecord(value)
-  const stage = speedText(v?.stage, 60)
-  const secs = seconds(v?.seconds)
-  const repo = speedText(v?.repo, 200)
-  const url = link(v?.url)
-  if (!v || !stage || secs === null || !repo || !url) return null
-  const own = v.own === true
-  // another user's wait never carries a run id, whatever the server sent
-  return { stage, seconds: secs, repo, own, run_id: own ? speedText(v.run_id, 64) : null, url }
-}
-
-function speedProject(value: unknown): ControlSpeedProject | null {
-  const v = speedRecord(value)
-  const project_id = speedText(v?.project_id, 64)
-  const repo = speedText(v?.repo, 200)
-  const runs = seconds(v?.runs)
-  const p50 = seconds(v?.p50)
-  const p90 = seconds(v?.p90)
-  const url = link(v?.url)
-  return project_id && repo && runs !== null && p50 !== null && p90 !== null && url ? { project_id, repo, runs, p50, p90, url } : null
-}
-
-/** Validates the untrusted, optional `speed` of the control feed. An older server omits it and anything malformed reads as null
- * (nothing drawn); a malformed run, wait or project is dropped alone. Bounded like the server's own caps. */
-export function parseSpeed(value: unknown): ControlSpeed | null {
-  const v = speedRecord(value)
-  const days = seconds(v?.window_days)
-  if (!v || !days) return null
-  const a = speedRecord(v.aggregate)
-  const aggregateRuns = seconds(a?.runs)
-  return {
-    window_days: days, since: speedText(v.since, 40) ?? '', until: speedText(v.until, 40) ?? '',
-    runs: list(v.runs, speedRun),
-    aggregate: a && aggregateRuns !== null ? { runs: aggregateRuns, stages: list(a.stages, speedStage, 20), url: link(a.url) } : null,
-    top_waits: list(v.top_waits, speedWait),
-    slow_projects: list(v.slow_projects, speedProject),
-    org_url: link(v.org_url),
-  }
-}
-
-/** "45s", "12m", "1h05": a stage or run duration. */
-export function duration(s: number): string {
-  if (s < 60) return `${Math.round(s)}s`
-  if (s < 3600) return `${Math.round(s / 60)}m`
-  return `${Math.floor(s / 3600)}h${two(Math.round((s % 3600) / 60))}`
-}
-
-/** The slowest stages first (by p50), at most `n`: "executing 12m · verifying 3m", or p50/p90 for an aggregate. */
-export function stagesText(stages: ControlSpeedStage[], n: number, spread: boolean): string {
-  return [...stages].sort((x, y) => y.p50 - x.p50).slice(0, n)
-    .map(s => spread ? `${s.stage} ${duration(s.p50)}/${duration(s.p90)}` : `${s.stage} ${duration(s.p50)}`).join(' · ')
-}
-
-function isActive(r: Run): boolean {
-  return !TERMINAL.has(r.status) && r.phase !== 'done'
-}
-
-function outcome(r: Run): string {
-  if (r.merge_status === 'merged') return `merged${r.merge_sha ? ` ${short(r.merge_sha)}` : ''}`
-  if (r.merge_status && r.merge_status !== 'pending') return `${r.status} · merge ${r.merge_status}`
-  return r.status
-}
+// the pane's helpers live in pane/; tests and other modules still import these from here
+export { consumptionLine, riskText, waitingLine } from './pane/text'
+export { duration, parseSpeed, stagesText } from './pane/speed'
 
 // /me/runs/status, as every server version answers it
 type StatusRun = {
@@ -817,496 +617,53 @@ export const register: Register = (on, options) => {
   on('ui.render', { component: 'Pane', requestId: PANE }, async ($, e) => {
     const { Box, Text, Button } = $.ui.resolve(e)
     const f = await read($, feed)
-    const blocker = topBlocker
     const open = await read($, settingsOpen)
     const opened = new Set(Array.isArray(open) ? open : [])
     const ciFolded = (await read($, ciCollapsed)) === true
     const legendExpanded = (await read($, legendOpen)) === true
     const local = (await read($, localEdits)) || isEnvOverride()
-    const spin = FRAMES[(await read($, frame)) % FRAMES.length]
-    const cols = e.props.bodyColumns
-    const stale = f.checkedAt !== null && Date.now() - new Date(f.checkedAt).getTime() > STALE_MS
-    const newest = outdatedLatest(PLUGIN_VERSION, f.plugin_latest)
-    const mine = f.runs.filter(isActive)
-    // Finished runs whose delivery still moves or waits for someone (PR, CI, merge train, merge, deploy, needs attention; from an older
-    // server: a CI or merge-train line) first: that line is what the person waits for and must not be cut off, so every one of them is
-    // listed, however many. Then the others, newest first, as the feed sends them, up to five rows in all.
-    const done = f.runs.filter(r => !isActive(r))
-    const moving = (r: Run) => (r.lifecycle ? inFlight(r) : delivering(r))
-    const flying = done.filter(moving)
-    const finished = [...flying, ...done.filter(r => !moving(r))].slice(0, Math.max(5, flying.length))
-    const messages = (f.messages ?? []).slice(0, SHOWN_MESSAGES)
-    // the server's cost label is the footnote; an older server sends none, so the footnote is left out
-    const costNote = costFootnote(f.capacity?.today_total?.cost_label ?? f.runs.find(r => r.cost_label)?.cost_label)
-    // parsed again: a value stored by an earlier build is not trusted either
-    const queue = parseQueue(f.queue)
-    const speed = parseSpeed(f.speed)
-    const ciOv = f.source === 'control' ? parseCiOverview(f.ci_overview) : null
-    const speedEmpty = !speed || (!speed.runs.length && !speed.aggregate?.stages.length && !speed.top_waits.length && !speed.slow_projects.length)
+    const spin = FRAMES[(await read($, frame)) % FRAMES.length] ?? ''
+    const d = preparePane(f, {
+      now: Date.now(), spin, cols: e.props.bodyColumns, rows: e.props.scroll.bodyRows, env: environmentLabel(base), pluginVersion: PLUGIN_VERSION,
+      pollNote: headerText(snapshot(life?.looping ?? false), f.checkedAt !== null), local, blocker: topBlocker, opened, ciFolded, legendOpen: legendExpanded,
+    })
 
-    const delivery = f.deployments.length > 0 ? deliverySection(f.deployments, Date.now()) : null
-    const heading = (title: string, extra?: string) => (
-      <Text weight="bold" color="cyan">
-        {title}
-        {extra ? <Text dimColor> {extra}</Text> : null}
-      </Text>
-    )
-
-    // The feed marks pool entries with owner "pool · <contributor>"; everything else is the viewer's own.
-    const isPool = (a: Account) => a.owner.startsWith('pool')
-    const own = f.accounts.filter(a => !isPool(a))
-    const pool = f.accounts.filter(isPool)
-    const projects = f.projects
-    const listed = new Set((projects ?? []).map(p => p.repo))
-
-    const accountRow = (a: Account) => (
-      <Box flexDirection="column">
-        <Text wrap="truncate-end" dimColor={a.stale === true}>
-          <Text color={accountColor(a)}>● </Text>
-          <Text weight="semibold">{a.label ?? a.provider}</Text>
-          {isPool(a) && <Text dimColor> ({a.owner.replace(/^pool · /, '')})</Text>}
-          {a.stale === true && <Text dimColor> stale</Text>}
-          {a.in_use > 0 && (
-            <Text color="magenta"> {spin} ⚙×{a.engine_workers || a.in_use}{accountUsersLabel(a.users) ? ` · ${accountUsersLabel(a.users)}` : ''}</Text>
-          )}
-        </Text>
-        <Text wrap="truncate-end" dimColor={a.stale === true}>
-          {'  '}
-          {a.windows.length === 0 && (() => {
-            // A not_measurable account shows what it used (runs and tokens), never a percentage of a limit.
-            const used = a.measurement === 'not_measurable' ? consumptionLine(a) : null
-            return used ? <Text dimColor>{used}</Text>
-              : <Text dimColor>{a.measurement === 'not_measurable' ? 'usage not measured for this provider' : 'no usage figure yet'}</Text>
-          })()}
-          {a.windows.map(w => w.expired === true ? (
-            // The window has reset since it was measured: its quota is full again. A fixed (daily/weekly) window shows
-            // its next reset; a 5 h window starts again on the next use.
-            <Text color="green">{windowLabel(w)} ✓ reset{(() => { const next = nextFixedReset(w.name, w.resets_at, Date.now()); return next ? ` · next ↻${clock(next)}` : '' })()}{'  '}</Text>
-          ) : w.name === '_quota' ? (
-            // Cooldown: a blue bar that fills as it runs out, the time left and when it ends.
-            <Text color="blue">{(() => {
-              const c = cooldownProgress(a.health_since, w.resets_at, Date.now())
-              return c ? `cooldown ${c.bar ? `${c.bar} ` : ''}${c.left} left ↻${clock(w.resets_at)}` : `cooldown ↻${clock(w.resets_at)}`
-            })()}{'  '}</Text>
-          ) : (
-            <Text color={(w.used_pct ?? 0) >= USAGE_CRITICAL_PCT ? 'red' : (w.used_pct ?? 0) >= USAGE_WARN_PCT ? 'yellow' : undefined}>
-              {windowLabel(w)} {w.name === '_quota' ? '' : w.used_pct === null ? '?' : `${pctBar(w.used_pct)} ${Math.round(w.used_pct)}%`}
-              {w.resets_at ? ` ↻${clock(w.resets_at)}${(w.used_pct ?? 0) >= USAGE_CRITICAL_PCT ? ` (in ${durationLeft(Date.parse(w.resets_at) - Date.now()) || 'now'})` : ''}` : ''}{'  '}
-            </Text>
-          ))}
-          {a.health !== 'ok' && a.health !== 'unknown' && <Text color="red">{a.health} </Text>}
-          {a.observed_at && <Text dimColor>seen {ago(a.observed_at)} ago</Text>}
-        </Text>
-        {(a.health === 'invalid' || a.health === 'degraded' || a.health === 'exhausted' || a.health === 'cooling') && (a.last_error || a.health_since) && (
-          <Text wrap="truncate-end" color={a.health === 'invalid' ? 'red' : 'yellow'}>
-            {'  ↯ '}{a.last_error ?? a.health}{a.health_since ? ` since ${ago(a.health_since)}` : ''}
-            {a.attention ? ' — replace the credential to repair' : ''}
-          </Text>
-        )}
-      </Box>
-    )
-
-    /** The run's lifecycle: stage icon, label, progress, detail and elapsed time; then what comes next or blocks it, when the server
-     * says. Null without a lifecycle (an older server): the CI/train line stands in. */
-    const lifecycleBlock = (r: Run, indent: string, skipNext = false) => {
-      const l = lifecycleLine(r)
-      if (!l) return null
-      return (
-        <Box flexDirection="column">
-          <Text color={l.color} wrap="truncate-end">{indent}{l.text}</Text>
-          {l.next && !skipNext && <Text dimColor wrap="truncate-end">{indent}  ↳ {l.next}</Text>}
-        </Box>
-      )
-    }
-
-    /** A merged run's release observation: intended vs observed revision and its source, then the health result apart. */
-    const releaseBlock = (r: Run) => {
-      const l = releaseLines(r)
-      if (!l) return null
-      return (
-        <Box flexDirection="column">
-          <Text color={l.color} wrap="truncate-end">{'  '}{l.release}</Text>
-          {l.health && <Text dimColor wrap="truncate-end">{'    '}{l.health}{l.url ? ` · ${l.url}` : ''}</Text>}
-          {!l.health && l.url && <Text dimColor wrap="truncate-end">{'    '}{l.url}</Text>}
-        </Box>
-      )
-    }
-
-    /** One active run under its repo: who started it, the phase bar, then its lifecycle and workers. */
-    const runDetail = (r: Run, indent: string) => (
-      <Box flexDirection="column">
-        <Text wrap="truncate-end">
-          {indent}<Text color="magenta">{r.status === 'waiting_quota' ? '⏸' : spin}</Text> {r.mine ? 'you' : (r.requester ?? 'someone')} · {phaseBar(r.phase, false)} {r.phase === 'waiting_quota' ? 'waiting for quota' : r.status === 'queued' && r.status_reason === 'waiting_for_paths' ? 'waiting for paths' : r.phase}
-          <Text dimColor>
-            {' '}{short(r.run_id)}
-            {r.started_at ? ` · ${ago(r.started_at)}` : ''}
-            {r.provider ? ` · ${r.provider}` : ''}
-            {r.attempt && r.attempt > 1 ? ` #${r.attempt}` : ''}
-            {r.validation_tier ? ` · tests ${r.validation_tier}` : ''}
-            {runCostText(r) ? ` · ${runCostText(r)}` : ''}
-          </Text>
-        </Text>
-        {lifecycleBlock(r, `${indent}  `, r.status === 'queued' && r.status_reason === 'waiting_for_paths')}
-        {r.status === 'waiting_quota' && !r.lifecycle && <Text color="yellow" wrap="truncate-end">{indent}  {r.quota_resume_at ? `Earliest automatic retry ${r.quota_resume_at}` : 'Automatic retry pending'}</Text>}
-        {r.routing && <Text dimColor wrap="truncate-end">{indent}  ⇢ {routingLine(r.routing)}</Text>}
-        {r.goal && <Text dimColor wrap="truncate-end">{indent}  “{r.goal}”</Text>}
-        {r.workers.map(w => (
-          <Text dimColor wrap="truncate-end">
-            {indent}  {w.model ?? w.vendor} ▸ {w.last_action ?? 'starting'}
-          </Text>
-        ))}
-        {r.status === 'queued' && r.status_reason === 'waiting_for_paths' && (
-          <Text color="yellow" wrap="truncate-end">{indent}  {waitingLine(r.waiting_for_paths)}</Text>
-        )}
-        {r.status !== 'queued' && r.parallel_risk && (
-          <Text color="cyan" wrap="truncate-end">{indent}  ↔ started next to another run{riskText(r.parallel_risk, 'parallel')}</Text>
-        )}
-        {r.status_reason && !(r.status === 'queued' && r.status_reason === 'waiting_for_paths') && <Text color="yellow" wrap="truncate-end">{indent}  {r.status_reason}</Text>}
-        {r.pr_url && <Text dimColor wrap="truncate-end">{indent}  {r.pr_url}</Text>}
-        {(() => { const ci = r.lifecycle ? null : ciLine(r); return ci && <Text color={ci.color} wrap="truncate-end">{indent}  ⛭ {ci.text}</Text> })()}
-      </Box>
-    )
-
-    /** A run on a repo the project list does not name (or every run, from an older server): the repo heads it. */
-    const runBlock = (r: Run) => (
-      <Box flexDirection="column">
-        <Text wrap="truncate-end">
-          <Text color="magenta">{spin} </Text>
-          <Text weight="semibold">{r.repo}</Text>
-        </Text>
-        {runDetail(r, '  ')}
-      </Box>
-    )
-
-    /** The project's effective settings: one pressable line, collapsed; expanded, one line per setting (how to change it dim, cut
-     * at the pane's edge). An older server sends none: nothing is drawn. */
-    const settingsBlock = (p: ProjectRow) => {
-      const settings = parseSettings(p.settings)
-      if (!settings.length) return null
-      const expanded = opened.has(p.repo)
-      const toggle = () => void update($, settingsOpen, list => {
-        const rest = (Array.isArray(list) ? list : []).filter(r => r !== p.repo)
-        return expanded ? rest : [...rest, p.repo]
+    const press = (t: Toggle): (() => void) => {
+      if (t.kind === 'ci') return () => void update($, ciCollapsed, v => v !== true)
+      if (t.kind === 'legend') return () => void update($, legendOpen, v => v !== true)
+      return () => void update($, settingsOpen, list => {
+        const rest = (Array.isArray(list) ? list : []).filter(r => r !== t.repo)
+        return opened.has(t.repo) ? rest : [...rest, t.repo]
       })
-      return (
-        <Box flexDirection="column">
+    }
+    const keyOf = (t: Toggle) => (t.kind === 'ci' ? 'ci:toggle' : t.kind === 'legend' ? 'legend:toggle' : `settings:${t.repo}`)
+    // an unstyled span is plain text in its line, a styled one a Text of its own
+    const draw = (s: Span) => (s.color || s.dim || s.bold || s.semibold
+      ? <Text color={paint(s.color)} dimColor={s.dim} weight={s.bold ? 'bold' : s.semibold ? 'semibold' : undefined}>{s.text}</Text>
+      : s.text)
+    const drawLine = (l: Line) => {
+      if (l.button) {
+        const before = l.spans.slice(0, l.button.at), after = l.spans.slice(l.button.at)
+        return (
           <Box flexDirection="row">
-            <Text>{'    '}</Text>
-            <Button key={`settings:${p.repo}`} plain dimColor onPress={toggle}>
-              {expanded ? '▾' : '▸'} Settings <Text dimColor>({settings.length})</Text>
-            </Button>
+            {before.length > 0 && <Text wrap="truncate-end">{before.map(draw)}</Text>}
+            <Button key={keyOf(l.button.toggle)} plain dimColor={l.button.dim === true} onPress={press(l.button.toggle)}>{l.button.label.map(draw)}</Button>
+            {after.length > 0 && <Text wrap="truncate-end">{after.map(draw)}</Text>}
           </Box>
-          {expanded && settings.map(s => (
-            <Text wrap="truncate-end">
-              {'      '}{settingLine(s)}
-              {isDefaultSetting(s) && <Text dimColor> (default)</Text>}
-              {s.how_to_change && <Text dimColor> · {s.how_to_change}</Text>}
-            </Text>
-          ))}
-        </Box>
-      )
+        )
+      }
+      const wrap = l.wrap ? 'wrap' : 'truncate-end'
+      const only = l.spans.length === 1 ? l.spans[0] : undefined
+      if (only) {
+        return <Text wrap={wrap} color={paint(only.color ?? l.color)} dimColor={l.dim === true || only.dim === true}
+          weight={only.bold || l.bold ? 'bold' : only.semibold ? 'semibold' : undefined}>{only.text}</Text>
+      }
+      return <Text wrap={wrap} color={paint(l.color)} dimColor={l.dim === true} weight={l.bold ? 'bold' : undefined}>{l.spans.map(draw)}</Text>
     }
 
-    const repoBlock = (p: ProjectRow) => (
-      <Box flexDirection="column">
-        <Text wrap="truncate-end">
-          <Text color={p.active_runs > 0 ? 'magenta' : undefined} dimColor={p.active_runs === 0}>{p.active_runs > 0 ? spin : '·'} </Text>
-          <Text weight="semibold">{p.repo}</Text>
-          <Text dimColor> {p.role} · {p.active_runs > 0 ? `${p.active_runs} running` : 'idle'}</Text>
-          {autopilotRowLabel(p) && <Text color="yellow"> · {autopilotRowLabel(p)}</Text>}
-          {p.train?.line && !trainLines(p.train.detail) && <Text color={p.train.held ? 'red' : 'cyan'}> · {p.train.line}</Text>}
-        </Text>
-        {/* The merge train's own lines (docs/TRAIN.md "Pane"): wrapped, never cut off; an older server's one-line summary stays above. */}
-        {(trainLines(p.train?.detail) ?? []).map(l => (
-          <Text wrap="wrap" color={l.color} dimColor={l.dim}>{'    '}{l.text}</Text>
-        ))}
-        {(p.members.length > 0 || p.more_members > 0 || (p.pending_invites ?? 0) > 0) && (
-          <Text wrap="truncate-end">
-            {'    '}
-            {p.members.map((m, i) => (
-              <Text>
-                {i > 0 ? <Text dimColor> · </Text> : null}
-                {m.active_runs > 0 && <Text color="magenta">{spin} </Text>}
-                <Text color={m.active_runs > 0 ? 'magenta' : undefined}>{m.name}</Text>
-                {m.you && <Text weight="bold"> (you)</Text>}
-                <Text dimColor> {m.role}{m.branch_scope && m.branch_scope.length > 0 ? ` (${m.branch_scope.join(',')})` : ''}{m.active_runs > 1 ? ` ×${m.active_runs}` : ''}</Text>
-              </Text>
-            ))}
-            {p.more_members > 0 && <Text dimColor>{p.members.length > 0 ? ' · ' : ''}+{p.more_members} more</Text>}
-            {(p.pending_invites ?? 0) > 0 && <Text dimColor> · {p.pending_invites} invite{p.pending_invites === 1 ? '' : 's'} pending</Text>}
-          </Text>
-        )}
-        {mine.filter(r => r.repo === p.repo).map(r => runDetail(r, '    '))}
-        {settingsBlock(p)}
-      </Box>
-    )
-
-    /** One queue line: position, status, who, title, requested routing, age; then what it waits for, dim. */
-    const queueRow = (q: QueueEntry) => {
-      const s = queueStatus(q)
-      const routing = queueRouting(q)
-      const title = queueTitle(q.title)
-      const waits = q.waiting_for_paths
-        ? `waits for run ${short(q.waiting_for_paths.blocking_run_id)}${q.waiting_for_paths.blocking_pattern ? ` · ${q.waiting_for_paths.blocking_pattern}` : ''}${riskText(q.waiting_for_paths.conflict_risk, 'waits')}`
-        : q.status === 'waiting_quota' ? (q.retry_at ? `retries ${clock(q.retry_at)}` : 'automatic retry pending')
-        : q.status_reason === 'waiting_for_dependency' ? (dependencyLine(q.waiting_for_dependency) ?? 'waiting for its dependencies')
-        : q.status_reason && q.status_reason !== 'waiting_for_paths' ? q.status_reason : null
-      return (
-        <Box flexDirection="column">
-          <Text wrap="truncate-end">
-            {'  '}<Text dimColor>{q.position}</Text> <Text color={q.status === 'queued' ? 'yellow' : 'magenta'}>{s.glyph} {s.word}</Text>
-            {' · '}{q.mine ? <Text weight="bold">you</Text> : (q.requester ?? 'someone')}
-            {title ? ` · “${title}”` : ''}
-            <Text dimColor>{routing ? ` · ${routing}` : ''} · {ago(q.since)}</Text>
-          </Text>
-          {waits && <Text dimColor wrap="truncate-end">{'     '}{waits}</Text>}
-        </Box>
-      )
-    }
-
-    const waitingCount = mine.filter(r => r.status === 'waiting_quota').length
-    const executingCount = mine.length - waitingCount
-    const runCounts = [executingCount ? `${executingCount} running` : '', waitingCount ? `${waitingCount} waiting for quota` : ''].filter(Boolean).join(' · ')
-    const reposExtra = projects
-      ? `${projects.length} repo${projects.length === 1 ? '' : 's'}${runCounts ? ` · ${runCounts}` : ''}`
-      : (runCounts || 'idle')
-
-    const env = environmentLabel(base)
     return (
-      <Box flexDirection="column" width={cols}>
-        <Text wrap="truncate-end">
-          <Text weight="bold" color={env.name === 'PROD' ? undefined : env.name === 'DEV' ? 'green' : 'yellow'}>● {env.name}</Text>
-          <Text dimColor> {env.host} · plugin v{PLUGIN_VERSION}</Text>
-        </Text>
-        {local && <Text color="red" weight="bold" wrap="wrap">⚠ local edits ON — writes to Swarm2 repos are allowed in this session (/swarm2-local off)</Text>}
-        {f.error && <Text color="yellow" wrap="wrap">{f.error}</Text>}
-        {blocker && heading('TOP BLOCKER')}
-        {blocker && topBlockerLines(blocker, Date.now()).map((line, i) => (
-          <Text color={i === 0 ? 'red' : undefined} dimColor={i === 1} wrap="wrap">{i === 0 ? '! ' : '  '}{line}</Text>
-        ))}
-
-        {heading('MY ACCOUNTS')}
-        {own.length === 0 && (
-          <Text dimColor wrap="wrap">{f.source === 'status' ? 'Usage data needs a Swarm2 server with the control feed.' : 'No accounts of yours.'}</Text>
-        )}
-        {own.map(accountRow)}
-
-        {f.source === 'control' && <Text> </Text>}
-        {f.source === 'control' && (
-          <Text weight="bold" color="cyan">
-            ORG POOL
-            {f.pool && <Text color={f.pool.enabled ? 'green' : 'red'}> — {f.pool.enabled ? 'ON' : 'OFF'}</Text>}
-            {pool.length > 0 && <Text dimColor> {pool.length} account{pool.length === 1 ? '' : 's'}</Text>}
-          </Text>
-        )}
-        {f.source === 'control' && pool.length === 0 && (
-          <Text dimColor wrap="wrap">
-            {f.pool ? 'No accounts in the pool yet.' : 'No pool accounts: the organisation pool is off or empty.'}
-          </Text>
-        )}
-        {f.source === 'control' && pool.map(accountRow)}
-
-        {f.attention.length > 0 && <Text> </Text>}
-        {f.attention.length > 0 && heading('NEEDS YOU')}
-        {f.attention.map(n => (
-          <Text color={n.kind === 'notice' || n.kind === 'plugin_outdated' ? 'yellow' : n.kind.endsWith('blocked') ? 'red' : 'yellow'} wrap="wrap">
-            ! {n.text}{n.url ? ` ${n.url}` : ''}
-          </Text>
-        ))}
-
-        <Text> </Text>
-        {heading('MY REPOS', reposExtra)}
-        {!projects && mine.length === 0 && finished.length === 0 && <Text dimColor>Nothing on your repos in the last 24 h.</Text>}
-        {projects && projects.length === 0 && <Text dimColor>You are not a member of any project yet.</Text>}
-        {(projects ?? []).map(repoBlock)}
-        {mine.filter(r => !listed.has(r.repo)).map(runBlock)}
-        {finished.map(r => {
-          const ci = r.lifecycle ? null : ciLine(r)
-          return (
-            <Box flexDirection="column">
-              <Text wrap="truncate-end">
-                <Text color={r.status === 'succeeded' ? 'green' : r.status === 'failed' ? 'red' : 'yellow'}>
-                  {r.status === 'succeeded' ? '✓' : r.status === 'failed' ? '✗' : '•'}{' '}
-                </Text>
-                {r.repo}
-                <Text dimColor>
-                  {' '}{short(r.run_id)} {outcome(r)}
-                  {r.pr_url ? ` ${r.pr_url}` : ''}
-                </Text>
-              </Text>
-              {ci && <Text color={ci.color} wrap="truncate-end">{'  '}⛭ {ci.text}</Text>}
-              {lifecycleBlock(r, '  ')}
-              {releaseBlock(r)}
-            </Box>
-          )
-        })}
-
-        {queue.repos.map(r => (
-          <Box flexDirection="column">
-            <Text> </Text>
-            <Text weight="bold" color="cyan" wrap="truncate-end">
-              {r.repo} queue
-              {r.more > 0 ? <Text dimColor> +{r.more} more</Text> : null}
-            </Text>
-            {r.entries.map(queueRow)}
-          </Box>
-        ))}
-        {queue.more_repos > 0 && <Text dimColor wrap="truncate-end">+{queue.more_repos} more repo{queue.more_repos === 1 ? '' : 's'}</Text>}
-
-        {f.others.length > 0 && <Text> </Text>}
-        {f.others.length > 0 && heading('OTHERS')}
-        {f.others.map(o => (
-          <Text wrap="truncate-end">
-            {o.name} <Text color="magenta">{o.active_runs ? spin : '·'}</Text> {o.active_runs} run{o.active_runs === 1 ? '' : 's'}
-            <Text dimColor>
-              {Object.entries(o.models).map(([m, n]) => ` · ${m}×${n}`).join('')}
-            </Text>
-          </Text>
-        ))}
-
-        {delivery && <Text> </Text>}
-        {delivery && heading(delivery.summary)}
-        {delivery?.header && <Text dimColor wrap="truncate-end">{delivery.header}</Text>}
-        {delivery?.rows.map(d => (
-          <Text wrap="truncate-end" dimColor={d.dim}>
-            <Text color={d.color}>{d.mark ?? spin}{' '}</Text>
-            {d.dim ? d.text : <Text dimColor={d.color !== 'red'}>{d.text}</Text>}
-          </Text>
-        ))}
-        {delivery && delivery.more > 0 && <Text dimColor wrap="truncate-end">+{delivery.more} more</Text>}
-
-        {ciOv && <Text> </Text>}
-        {ciOv && (
-          <Box flexDirection="row">
-            <Button key="ci:toggle" plain onPress={() => void update($, ciCollapsed, v => v !== true)}>
-              <Text weight="bold" color="cyan">{ciFolded ? '▸' : '▾'} CI</Text>
-            </Button>
-            <Text wrap="truncate-end" dimColor> · {ciHeaderText(ciOv)}</Text>
-          </Box>
-        )}
-        {ciOv && !ciFolded && ciOv.verifier.jobs.map(j => (
-          <Box flexDirection="column">
-            <Text wrap="truncate-end" color={j.state === 'queued' ? 'yellow' : (j.shards_failed ?? 0) > 0 ? 'red' : 'magenta'}>
-              {'  '}{j.state === 'running' ? spin : '▸'} {ciJobText(j, ciOv)}
-            </Text>
-            {ciJobResourcesText(j.resources) && <Text dimColor wrap="truncate-end">{'      '}{ciJobResourcesText(j.resources)}</Text>}
-          </Box>
-        ))}
-        {ciOv && !ciFolded && (ciOv.verifier.more > 0 || ciOv.verifier.hidden > 0) && (
-          <Text dimColor wrap="truncate-end">
-            {'  '}{[ciOv.verifier.more ? `+${ciOv.verifier.more} more` : '', ciOv.verifier.hidden ? `${ciOv.verifier.hidden} in projects you cannot view` : ''].filter(Boolean).join(' · ')}
-          </Text>
-        )}
-        {ciOv && !ciFolded && ciOv.verifier.jobs.length === 0 && ciOv.verifier.queued + ciOv.verifier.running === 0 && (
-          <Text dimColor wrap="truncate-end">{'  '}no verifier CI jobs running or queued</Text>
-        )}
-        {ciOv && !ciFolded && <Text dimColor wrap="truncate-end">{'  '}{ciStatsText(ciOv.verifier.last_24h)}</Text>}
-        {ciOv && (
-          <Text wrap="truncate-end" color={ciOv.github.queued > 0 ? 'yellow' : undefined} dimColor={ciOv.github.queued + ciOv.github.running === 0}>
-            {ciGithubText(ciOv)}
-          </Text>
-        )}
-        {ciOv && !ciFolded && ciOv.github.jobs.map(j => (
-          <Text dimColor wrap="truncate-end">{'  '}▸ {ciGithubJobText(j)}{j.url ? ` ${j.url}` : ''}</Text>
-        ))}
-        {ciOv && !ciFolded && ciOv.github.more > 0 && <Text dimColor wrap="truncate-end">{'  '}+{ciOv.github.more} more</Text>}
-        {ciOv && ciResourcesText(ciOv) && <Text dimColor wrap="truncate-end">{ciResourcesText(ciOv)}</Text>}
-
-        {speed && <Text> </Text>}
-        {speed && heading('SPEED', `last ${speed.window_days} d`)}
-        {speed && speedEmpty && <Text dimColor wrap="wrap">No timing data in the last {speed.window_days} days.</Text>}
-        {speed && speed.runs.map(r => (
-          <Box flexDirection="column">
-            <Text wrap="truncate-end">
-              <Text color={r.outcome === 'succeeded' ? 'green' : r.outcome === 'failed' ? 'red' : 'yellow'}>
-                {r.outcome === 'succeeded' ? '✓' : r.outcome === 'failed' ? '✗' : '•'}{' '}
-              </Text>
-              {r.repo} {duration(r.total_seconds)}
-              <Text dimColor>
-                {' '}{short(r.run_id)}
-                {r.stages.length ? ` · ${stagesText(r.stages, 3, false)}` : ''}
-                {r.deploy ? ` · deploy ${r.deploy.seconds === null ? '?' : duration(r.deploy.seconds)} ${r.deploy.status}${r.deploy.environment ? ` (${r.deploy.environment})` : ''}` : ''}
-                {` ${r.url}`}
-              </Text>
-            </Text>
-          </Box>
-        ))}
-        {speed?.aggregate && speed.aggregate.stages.length > 0 && (
-          <Text wrap="truncate-end">
-            all {speed.aggregate.runs} run{speed.aggregate.runs === 1 ? '' : 's'} p50/p90
-            <Text dimColor>
-              {' · '}{stagesText(speed.aggregate.stages, 4, true)}
-              {speed.aggregate.url ? ` ${speed.aggregate.url}` : ''}
-            </Text>
-          </Text>
-        )}
-        {speed && speed.top_waits.map(w => (
-          <Text wrap="truncate-end">
-            <Text color="yellow">⧗ </Text>
-            {w.stage} {duration(w.seconds)}
-            <Text dimColor>
-              {' '}{w.repo} · {w.own ? `you${w.run_id ? ` ${short(w.run_id)}` : ''}` : 'another run'} {w.url}
-            </Text>
-          </Text>
-        ))}
-        {speed && speed.slow_projects.map(p => (
-          <Text wrap="truncate-end">
-            <Text color="magenta">◷ </Text>
-            {p.repo}
-            <Text dimColor>
-              {' '}{p.runs} run{p.runs === 1 ? '' : 's'} · p50 {duration(p.p50)} · p90 {duration(p.p90)} {p.url}
-            </Text>
-          </Text>
-        ))}
-        {speed?.org_url && <Text dimColor wrap="truncate-end">org speed {speed.org_url}</Text>}
-
-        {messages.length > 0 && <Text> </Text>}
-        {messages.length > 0 && heading('MESSAGES', f.messages.length > SHOWN_MESSAGES ? `${f.messages.length} in 24 h` : undefined)}
-        {messages.map(m => (
-          <Text wrap="truncate-end">
-            <Text dimColor>{clock(m.created_at)} </Text>
-            {m.from}
-            <Text dimColor> {m.repo}</Text> {oneLine(m.body, 200)}
-          </Text>
-        ))}
-
-        {f.capacity && <Text> </Text>}
-        {f.capacity && heading('CAPACITY & COST')}
-        {f.capacity && (
-          <Text wrap="wrap">
-            org {f.capacity.org_active}/{f.capacity.org_limit} running
-            {f.capacity.queued ? ` · ${f.capacity.queued} queued` : ''}
-            {f.capacity.pods !== null ? ` · ${f.capacity.pods} pods` : ''}
-            {ciQueueText(f.capacity.ci_queue) ? ` · ${ciQueueText(f.capacity.ci_queue)}` : ''}
-          </Text>
-        )}
-        {f.capacity && deploySummaryText(f.capacity.deploys) && (
-          <Text wrap="wrap" color={(f.capacity.deploys?.awaiting_approval ?? 0) > 0 ? 'yellow' : undefined}>{deploySummaryText(f.capacity.deploys)}</Text>
-        )}
-        {f.capacity && todayCostText(f.capacity.today_total) && (
-          <Text dimColor wrap="wrap">{todayCostText(f.capacity.today_total)}</Text>
-        )}
-        {f.capacity && f.capacity.today.length > 0 && (
-          <Text dimColor wrap="wrap">
-            today: {f.capacity.today.map(t => `${t.name} ${money(t.cost_usd)}`).join(' · ')}
-            {f.capacity.models.length ? ` · ${f.capacity.models.map(m => `${m.model} ${tokens(m.tokens)} tok`).join(' · ')}` : ''}
-          </Text>
-        )}
-        {f.capacity && <Text dimColor wrap="wrap">{baselineText(f.capacity.per_deliverable)}</Text>}
-
-        {costNote && <Text dimColor wrap="wrap">Costs: {costNote}.</Text>}
-        <Text> </Text>
-        <Text dimColor color={stale ? 'yellow' : undefined}>
-          {f.checkedAt ? `${stale ? 'stale · ' : ''}updated ${clock(f.checkedAt)}` : ''}
-          {headerText(snapshot(life?.looping ?? false), f.checkedAt !== null)}
-          {f.source === 'status' ? ' · basic feed' : ''}
-          {` · plugin v${PLUGIN_VERSION}`}
-          {newest ? <Text color="yellow">{` (latest v${newest})`}</Text> : ''}
-        </Text>
-        <Button key="legend:toggle" plain dimColor onPress={() => void update($, legendOpen, v => v !== true)}>
-          <Text dimColor>{legendLines(false)[0]}</Text>
-        </Button>
-        {legendExpanded && legendLines(true).slice(1).map(l => <Text dimColor wrap="truncate-end">{l}</Text>)}
+      <Box flexDirection="column" width={d.cols}>
+        {layoutPane(d).map(drawLine)}
       </Box>
     )
   })

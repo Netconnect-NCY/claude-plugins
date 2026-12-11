@@ -1,0 +1,82 @@
+// Everything the pane's sections read, prepared once per draw from the feed and the pane's own state.
+import type { Account, CiOverview, Feed, Queue, Run } from '../../types'
+import type { TopBlocker } from '../top-blocker'
+import type { ControlSpeed } from '../../types'
+import { delivering } from '../ci'
+import { parseCiOverview } from '../ci-overview'
+import { deliverySection, type DeliverySection } from '../delivery'
+import { inFlight } from '../lifecycle'
+import { parseQueue } from '../queue'
+import { outdatedLatest } from '../toasts'
+import { parseSpeed } from './speed'
+import { isActive } from './text'
+
+/** Finished runs listed besides the ones still moving. */
+export const FINISHED_RUNS = 5
+export const SHOWN_MESSAGES = 5
+/** A feed older than this is marked stale in the header. */
+export const STALE_MS = 30_000
+
+export interface PaneInput {
+  feed: Feed
+  now: number
+  /** the current spinner frame */
+  spin: string
+  /** columns and rows of the pane's body */
+  cols: number
+  rows: number
+  env: { name: string; host: string }
+  pluginVersion: string
+  /** the newer published plugin version, when there is one */
+  newest: string | null
+  /** the poll's own remark for the footer ("reconnecting…"), already formatted */
+  pollNote: string
+  local: boolean
+  blocker: TopBlocker | null
+  /** repos whose settings are expanded */
+  opened: ReadonlySet<string>
+  ciFolded: boolean
+  legendOpen: boolean
+  stale: boolean
+  // derived from the feed
+  own: Account[]
+  pool: Account[]
+  mine: Run[]
+  finished: Run[]
+  queue: Queue
+  speed: ControlSpeed | null
+  ciOv: CiOverview | null
+  delivery: DeliverySection | null
+}
+
+export const isPool = (a: Account): boolean => a.owner.startsWith('pool')
+
+export type PaneContext = Pick<PaneInput, 'now' | 'spin' | 'cols' | 'rows' | 'env' | 'pluginVersion' | 'pollNote' | 'local' | 'blocker' | 'opened' | 'ciFolded' | 'legendOpen'>
+
+/** Finished runs whose delivery still moves or waits for someone come first and are all listed; then the others, newest first
+ * as the feed sends them, up to five rows in all. */
+export function finishedRuns(runs: readonly Run[]): Run[] {
+  const done = runs.filter(r => !isActive(r))
+  const moving = (r: Run) => (r.lifecycle ? inFlight(r) : delivering(r))
+  const flying = done.filter(moving)
+  return [...flying, ...done.filter(r => !moving(r))].slice(0, Math.max(FINISHED_RUNS, flying.length))
+}
+
+export function preparePane(f: Feed, c: PaneContext): PaneInput {
+  const checked = f.checkedAt !== null ? Date.parse(f.checkedAt) : NaN
+  return {
+    ...c,
+    feed: f,
+    newest: outdatedLatest(c.pluginVersion, f.plugin_latest),
+    stale: Number.isFinite(checked) && c.now - checked > STALE_MS,
+    own: f.accounts.filter(a => !isPool(a)),
+    pool: f.accounts.filter(isPool),
+    mine: f.runs.filter(isActive),
+    finished: finishedRuns(f.runs),
+    // parsed again: a value stored by an earlier build is not trusted either
+    queue: parseQueue(f.queue),
+    speed: parseSpeed(f.speed),
+    ciOv: f.source === 'control' ? parseCiOverview(f.ci_overview) : null,
+    delivery: f.deployments.length > 0 ? deliverySection(f.deployments, c.now) : null,
+  }
+}
