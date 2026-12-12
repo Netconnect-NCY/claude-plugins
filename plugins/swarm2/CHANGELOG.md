@@ -1,11 +1,12 @@
 # Changelog
 
-## 0.6.349
+## 0.6.350
 
 - The plugin's tests also run under plain `bun test plugins/swarm2/tests`: a Bun preload stands in for `claude-code/testing` and checks each engine test against one `claude plugin test` run.
 - Versions and the changelog are assembled at publication: each change adds a `changes/<slug>.md` fragment, and the
   publisher stamps the next version (latest published or source, patch + 1) and the folded changelog into the staged package.
 - The CI status line shows the state of a project's GitHub Actions run (queued, running n/m jobs, rate limited) and drops the run once its pull request is merged or closed.
+- Tests only: the classic.Stop capture tests use explicit fake clocks instead of a real 1.5 s timer and a wall-clock bound, so they no longer fail on loaded CI machines. No behaviour change.
 - The control feed carries each project's delivery modes (conflict mode, per PR or train batch and wait, CI source) and a queue row's blocking conflict mode, and the plugin has a helper that formats them; the pane does not display them yet, and older servers omit the fields.
 - Skill guidance: claim narrow paths (never `src/**`/`test/**`/`migrations/**`; a waiting run keeps its reservation), steer with `changes_scope: false` unless adding paths, merge only with `evidence.ok` and `base_contained`, plans ship one PR at the end, and hotfixes go as an urgent direct run. Sign-in wording now covers GitHub for external organisations.
 - The Swarm2 pane now shows the merge sub-steps of a run while it is merging.

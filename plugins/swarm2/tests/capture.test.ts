@@ -1,11 +1,13 @@
 import { expect, test } from 'claude-code/testing'
-import { CAPTURE_REMINDER, STOP_ASSISTANT_TAIL, stopReminders, transcriptTail } from '../hooks/capture'
+import { CAPTURE_REMINDER, STOP_ASSISTANT_TAIL, STOP_READ_MS, stopReminders, transcriptTail } from '../hooks/capture'
 import { CHECKPOINT_REMINDER } from '../hooks/checkpoint-reminder'
 
 test('classic.Stop is advisory and preserves downstream context', async ($, on) => {
   const notices: string[] = []
   on('session.messages', () => ({ value: [{ role: 'assistant', text: "I'll fix it later.", toolUses: [] }] }))
   on('ui.log', (_, e) => { notices.push(e.text); return { value: undefined } })
+  // An explicit, never-firing timer: the transcript read decides, whatever the host's default clock or the machine's load.
+  on('clock.after', () => new Promise(() => {}))
   on('classic.Stop', () => ({ additionalContext: ['existing context'] }))
   const answer = await $.classic.Stop({ stop_hook_active: false, last_assistant_message: "I'll fix it later." })
   await Promise.resolve()
@@ -31,17 +33,17 @@ test('classic.Stop keeps an existing downstream approval block', async ($, on) =
     .toEqual({ block: 'Existing approval boundary', additionalContext: [CAPTURE_REMINDER] })
 })
 
-const realTimer = globalThis as unknown as { setTimeout: (f: () => void, ms: number) => unknown }
-
 test('classic.Stop with a hanging transcript read returns within the bound with the downstream result', async ($, on) => {
+  // The bound is asserted on what the hook asks the host clock for, not on wall-clock time: a loaded CI pod made the
+  // real-timer version flaky. The fake clock fires at once, standing in for the STOP_READ_MS deadline elapsing.
   let reads = 0
+  const asked: number[] = []
   on('session.messages', () => { reads++; return new Promise(() => {}) })
   on('ui.log', () => ({ value: undefined }))
-  on('clock.after', (_, e) => new Promise(resolve => { realTimer.setTimeout(() => resolve({ value: undefined }), e.ms) }))
+  on('clock.after', (_, e) => { asked.push(e.ms); return Promise.resolve({ value: undefined }) })
   on('classic.Stop', () => ({ block: 'Existing approval boundary' }))
-  const started = Date.now()
   const answer = await $.classic.Stop({ stop_hook_active: false, last_assistant_message: "I'll fix it later." })
-  expect(Date.now() - started < 3000).toBe(true)
+  expect(asked).toContain(STOP_READ_MS)
   expect(answer).toEqual({ block: 'Existing approval boundary', additionalContext: [CAPTURE_REMINDER] })
   expect(reads).toBe(1)
 })
