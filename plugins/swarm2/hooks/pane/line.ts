@@ -12,7 +12,7 @@ export interface Span {
 }
 
 /** A pressable fold toggle: the CI section, the legend, or one repo's settings. */
-export type Toggle = { kind: 'ci' } | { kind: 'legend' } | { kind: 'settings'; repo: string }
+export type Toggle = { kind: 'ci' } | { kind: 'legend' } | { kind: 'mode' } | { kind: 'settings'; repo: string }
 
 export interface Line {
   spans: Span[]

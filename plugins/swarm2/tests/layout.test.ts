@@ -66,3 +66,35 @@ test('layout: NO_COLOR keeps the text and drops the colours of the legend', () =
     setNoColor(undefined)
   }
 })
+
+for (const rows of [10, 24, 60]) {
+  test(`layout full mode at bodyRows ${rows}: every section whole in priority order, no +N more, footer last`, () => {
+    const d = inputOf(busy(), { rows, mode: 'full' })
+    const shown = texts(layoutPane(d))
+    expect(shown.filter(l => /^\s*\+\d+ more/.test(l))).toEqual([])
+    const repos = shown.findIndex(l => l.startsWith('MY REPOS'))
+    const accounts = shown.indexOf('MY ACCOUNTS')
+    expect(repos).toBeGreaterThan(0)
+    expect(accounts).toBeGreaterThan(repos)
+    expect(shown.filter(l => l.startsWith('! acme/app change'))).toHaveLength(4)
+    expect(shown.at(-1)).toMatch(/▸ legend$/)
+    // the row count does not cut anything: only the blank gaps differ
+    expect(shown.filter(l => l.trim() !== '')).toEqual(texts(layoutPane(inputOf(busy(), { rows: 3, mode: 'full' }))).filter(l => l.trim() !== ''))
+  })
+}
+
+test('layout compact: omitted sections are named', () => {
+  const shown = texts(layoutPane(inputOf(busy(), { rows: 14, mode: 'compact' })))
+  const line = shown.find(l => /^\+\d+ more sections?: /.test(l))
+  expect(line).toBeDefined()
+})
+
+test('layout: the mode toggle is on the omitted-sections line in compact and before the footer in full', () => {
+  const compact = layoutPane(inputOf(busy(), { rows: 14, mode: 'compact' }))
+  const more = compact.find(l => l.button?.toggle.kind === 'mode')
+  expect(more && flat(more)).toMatch(/^\+\d+ more sections?: .*▾ show all$/)
+  const full = layoutPane(inputOf(busy(), { rows: 24, mode: 'full' }))
+  const i = full.findIndex(l => l.button?.toggle.kind === 'mode')
+  expect(flat(full[i]!)).toBe('▴ fit to pane')
+  expect(full[i + 1]!.button?.toggle).not.toEqual({ kind: 'mode' })
+})

@@ -1265,3 +1265,11 @@ test('legend: folded to one dim "▸ legend" button in the footer by default; th
   expect((await ui.findAll({ type: 'Text', text: /^ {2}env badge:/ })).length).toBe(0)
   await ui.unmount()
 })
+
+test('/swarm2 full and compact set the remembered pane mode; other arguments show usage', async ($, on) => {
+  engine(on, { control: CONTROL, status: { runs: [], deployments: [], messages: [] } })
+  await $.session.start({ cwd: '/', surface: 'terminal', isInteractive: true })
+  expect((await command($, 'swarm2', 'compact')).text).toBe('Swarm2 pane opened (compact mode).')
+  expect((await command($, 'swarm2', 'full')).text).toBe('Swarm2 pane opened (full mode).')
+  expect((await command($, 'swarm2', 'wide')).text).toMatch(/^Usage: \/swarm2 \[full \| compact\]/)
+})

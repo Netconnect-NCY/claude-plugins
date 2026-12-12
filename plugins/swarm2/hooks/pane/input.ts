@@ -17,7 +17,11 @@ export const SHOWN_MESSAGES = 5
 /** A feed older than this is marked stale in the header. */
 export const STALE_MS = 30_000
 
+/** compact: the body fits `rows`, cutting with named "+N more"; full: every section whole, in priority order. */
+export type PaneMode = 'compact' | 'full'
+
 export interface PaneInput {
+  mode: PaneMode
   feed: Feed
   now: number
   /** the current spinner frame */
@@ -51,7 +55,7 @@ export interface PaneInput {
 
 export const isPool = (a: Account): boolean => a.owner.startsWith('pool')
 
-export type PaneContext = Pick<PaneInput, 'now' | 'spin' | 'cols' | 'rows' | 'env' | 'pluginVersion' | 'pollNote' | 'local' | 'blocker' | 'opened' | 'ciFolded' | 'legendOpen'>
+export type PaneContext = Pick<PaneInput, 'now' | 'spin' | 'cols' | 'rows' | 'env' | 'pluginVersion' | 'pollNote' | 'local' | 'blocker' | 'opened' | 'ciFolded' | 'legendOpen'> & { mode?: PaneMode }
 
 /** Finished runs whose delivery still moves or waits for someone come first and are all listed; then the others, newest first
  * as the feed sends them, up to five rows in all. */
@@ -66,6 +70,7 @@ export function preparePane(f: Feed, c: PaneContext): PaneInput {
   const checked = f.checkedAt !== null ? Date.parse(f.checkedAt) : NaN
   return {
     ...c,
+    mode: c.mode ?? 'compact',
     feed: f,
     newest: outdatedLatest(c.pluginVersion, f.plugin_latest),
     stale: Number.isFinite(checked) && c.now - checked > STALE_MS,

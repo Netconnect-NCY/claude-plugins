@@ -32,6 +32,7 @@ import { parseDeploy, parseLifecycle } from './lifecycle'
 import { settingsStatusParts } from './settings'
 import { paint } from './pane/legend'
 import { preparePane } from './pane/input'
+import { DEFAULT_PANE_MODE, parsePaneCommand, type PaneMode } from './pane/mode'
 import { layoutPane } from './pane/layout'
 import type { Line, Span, Toggle } from './pane/line'
 import { isActive, short, windowLabel } from './pane/text'
@@ -43,7 +44,7 @@ import {
 } from './toasts'
 
 /** Keep equal to .claude-plugin/plugin.json `version` (a test checks it); shown in the pane's footer. */
-export const PLUGIN_VERSION = '0.6.351'
+export const PLUGIN_VERSION = '0.6.352'
 
 /** PROD for the production host; custom servers show their configured host. */
 export function environmentLabel(base: string): { name: string; host: string } {
@@ -84,6 +85,13 @@ const settingsOpen = atom({ plugin: 'swarm2', key: 'settingsOpen' } as const, []
 const ciCollapsed = atom({ plugin: 'swarm2', key: 'ciCollapsed' } as const, false)
 // Whether the colour legend at the bottom of the pane is expanded (folded by default).
 const legendOpen = atom({ plugin: 'swarm2', key: 'legendOpen' } as const, false)
+// Full or compact pane, remembered in settingsOpen (a declared key) as a marker: present = compact, absent = full (the default).
+const COMPACT_MARK = ':pane-compact'
+const modeOf = (list: unknown): PaneMode => (Array.isArray(list) && list.includes(COMPACT_MARK) ? 'compact' : DEFAULT_PANE_MODE)
+const withMode = (list: unknown, mode: PaneMode): string[] => {
+  const rest = (Array.isArray(list) ? list : []).filter(r => r !== COMPACT_MARK)
+  return mode === 'compact' ? [...rest, COMPACT_MARK] : rest
+}
 
 // The module's own memory of what it has shown; it starts over on reload, which only costs a missed toast.
 const seenRuns = new Map<string, string>()
@@ -607,11 +615,15 @@ export const register: Register = (on, options) => {
     return { text: formatDoctorReport(buildDoctorReport(facts)) }
   })
 
-  on('command.run', { command: 'swarm2' }, async $ => {
+  on('command.run', { command: 'swarm2' }, async ($, e) => {
+    const cmd = parsePaneCommand(e.args ?? '')
+    if (cmd.kind === 'usage') return { text: 'Usage: /swarm2 [full | compact] (no argument opens the pane in the remembered mode)' }
+    if (cmd.kind === 'set') await update($, settingsOpen, list => withMode(list, cmd.mode))
     await $.ui.open({ id: PANE, title: TITLE })
     const restarted = startLoop($, () => token, base)
     await poll($, token, base)
-    return { text: restarted ? 'Swarm2 pane opened; automatic polling restarted.' : 'Swarm2 pane opened.' }
+    const note = cmd.kind === 'set' ? ` (${cmd.mode} mode)` : ''
+    return { text: restarted ? `Swarm2 pane opened${note}; automatic polling restarted.` : `Swarm2 pane opened${note}.` }
   })
 
   on('ui.render', { component: 'Pane', requestId: PANE }, async ($, e) => {
@@ -621,22 +633,24 @@ export const register: Register = (on, options) => {
     const opened = new Set(Array.isArray(open) ? open : [])
     const ciFolded = (await read($, ciCollapsed)) === true
     const legendExpanded = (await read($, legendOpen)) === true
+    const mode = modeOf(open)
     const local = (await read($, localEdits)) || isEnvOverride()
     const spin = FRAMES[(await read($, frame)) % FRAMES.length] ?? ''
     const d = preparePane(f, {
       now: Date.now(), spin, cols: e.props.bodyColumns, rows: e.props.scroll.bodyRows, env: environmentLabel(base), pluginVersion: PLUGIN_VERSION,
-      pollNote: headerText(snapshot(life?.looping ?? false), f.checkedAt !== null), local, blocker: topBlocker, opened, ciFolded, legendOpen: legendExpanded,
+      pollNote: headerText(snapshot(life?.looping ?? false), f.checkedAt !== null), local, blocker: topBlocker, opened, ciFolded, legendOpen: legendExpanded, mode,
     })
 
     const press = (t: Toggle): (() => void) => {
       if (t.kind === 'ci') return () => void update($, ciCollapsed, v => v !== true)
       if (t.kind === 'legend') return () => void update($, legendOpen, v => v !== true)
+      if (t.kind === 'mode') return () => void update($, settingsOpen, list => withMode(list, modeOf(list) === 'full' ? 'compact' : 'full'))
       return () => void update($, settingsOpen, list => {
         const rest = (Array.isArray(list) ? list : []).filter(r => r !== t.repo)
         return opened.has(t.repo) ? rest : [...rest, t.repo]
       })
     }
-    const keyOf = (t: Toggle) => (t.kind === 'ci' ? 'ci:toggle' : t.kind === 'legend' ? 'legend:toggle' : `settings:${t.repo}`)
+    const keyOf = (t: Toggle) => (t.kind === 'ci' ? 'ci:toggle' : t.kind === 'legend' ? 'legend:toggle' : t.kind === 'mode' ? 'mode:toggle' : `settings:${t.repo}`)
     // an unstyled span is plain text in its line, a styled one a Text of its own
     const draw = (s: Span) => (s.color || s.dim || s.bold || s.semibold
       ? <Text color={paint(s.color)} dimColor={s.dim} weight={s.bold ? 'bold' : s.semibold ? 'semibold' : undefined}>{s.text}</Text>

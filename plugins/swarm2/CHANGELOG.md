@@ -1,6 +1,6 @@
 # Changelog
 
-## 0.6.351
+## 0.6.352
 
 - The plugin's tests also run under plain `bun test plugins/swarm2/tests`: a Bun preload stands in for `claude-code/testing` and checks each engine test against one `claude plugin test` run.
 - Versions and the changelog are assembled at publication: each change adds a `changes/<slug>.md` fragment, and the
@@ -12,6 +12,8 @@
 - The Swarm2 pane now shows the merge sub-steps of a run while it is merging.
 - The pane shows Antigravity usage as attempts (24 h and 7 d), never a percent or remaining quota, for unmeasured accounts and next to the cooldown of cooling accounts.
 - The pane's settings footer shows each repo's train batch/wait and CI source.
+- The pane now opens in full mode by default and remembers the chosen mode; `/swarm2 full` or `/swarm2 compact` switches it.
+- The pane has a full mode that shows every section whole; "▾ show all" switches to it and "▴ fit to pane" back.
 - The pane ends with a folded dim `? legend` line; press it to see what each colour and symbol means (at most 8 lines).
 - The pane DELIVERY history shows one line per change (by PR, or merge SHA without a PR): its most decisive deployment, with superseded or duplicate rows folded into a "+N replaced" suffix.
 - Tests: a regression test pins the pane footer's plugin version and "(latest vY)" notice.
