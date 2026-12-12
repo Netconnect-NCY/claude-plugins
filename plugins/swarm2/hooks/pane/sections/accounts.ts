@@ -47,6 +47,9 @@ export function accountLines(a: Account, d: PaneInput): Line[] {
     windows.push(span(used ?? (a.measurement === 'not_measurable' ? 'usage not measured for this provider' : 'no usage figure yet'), { dim: true }))
   }
   for (const w of a.windows) windows.push(windowSpan(a, w, d.now))
+  // A cooling account shows its attempts next to the cooldown window.
+  const tried = a.health === 'cooling' && a.windows.length > 0 ? consumptionLine(a, d.now) : null
+  if (tried) windows.push(span(`${tried}  `, { dim: true }))
   if (a.health !== 'ok' && a.health !== 'unknown') windows.push(span(`${a.health} `, { color: STATES.failed.tone }))
   if (a.observed_at) windows.push(span(`seen ${ago(a.observed_at, d.now)} ago`, { dim: true }))
   const out: Line[] = [{ spans: headLine(a, d), dim: a.stale === true }, { spans: windows, dim: a.stale === true }]

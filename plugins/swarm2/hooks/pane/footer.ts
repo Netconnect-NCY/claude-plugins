@@ -6,6 +6,7 @@ import { LEGEND_FOLDED, legendLines } from './legend'
 import { hhmm, truncateMiddle } from './format'
 import { span, type Line, type Span } from './line'
 import type { PaneInput } from './input'
+import { deliveryModesLabel } from '../delivery-modes'
 
 /** Repos shown in the settings footer; the rest are counted. */
 export const FOOTER_REPOS = 3
@@ -40,6 +41,10 @@ export function mergeMode(p: ProjectRow): string {
 /** One repo's settings: "acme/app · conflict wait · autopilot off · auto-merge on · merge train · plan_only off". */
 export function settingsFooterLine(p: ProjectRow): Line {
   const autoMerge = parseSettings(p.settings).find(s => s.key === 'auto_merge')
+  // Train batch/wait and CI source only: conflict and merge mode are already shown above.
+  const batched = p.merge_mode === 'train' && (p.train_batch_max != null || p.train_max_wait_minutes != null)
+  const delivery = deliveryModesLabel({ merge_mode: batched ? 'train' : undefined, train_batch_max: p.train_batch_max,
+    train_max_wait_minutes: p.train_max_wait_minutes, ci_source: p.ci_source })
   const part = (label: string, value: string, on = false): Span[] => [span(' · ', { dim: true }), span(`${label} `, { dim: true }), span(value, { bold: on })]
   return { wrap: true, spans: [
     span(truncateMiddle(p.repo, REPO_CHARS), { semibold: true }),
@@ -48,6 +53,7 @@ export function settingsFooterLine(p: ProjectRow): Line {
     ...part('auto-merge', autoMerge ? onOff(autoMerge.value === true) : '?', autoMerge?.value === true),
     ...part('merge', mergeMode(p)),
     ...part('plan_only', onOff(p.plan_only), p.plan_only === true),
+    ...(delivery ? [span(' · ', { dim: true }), span(delivery, { dim: true })] : []),
   ] }
 }
 

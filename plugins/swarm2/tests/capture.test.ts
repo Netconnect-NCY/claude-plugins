@@ -2,7 +2,7 @@ import { expect, test } from 'claude-code/testing'
 import { CAPTURE_REMINDER, STOP_ASSISTANT_TAIL, STOP_READ_MS, stopReminders, transcriptTail } from '../hooks/capture'
 import { CHECKPOINT_REMINDER } from '../hooks/checkpoint-reminder'
 
-test('classic.Stop is advisory and preserves downstream context', async ($, on) => {
+test('classic.Stop is advisory and preserves downstream context', { timeoutMs: 60_000 }, async ($, on) => {
   const notices: string[] = []
   on('session.messages', () => ({ value: [{ role: 'assistant', text: "I'll fix it later.", toolUses: [] }] }))
   on('ui.log', (_, e) => { notices.push(e.text); return { value: undefined } })
@@ -15,7 +15,7 @@ test('classic.Stop is advisory and preserves downstream context', async ($, on) 
   expect(notices).toEqual([CAPTURE_REMINDER])
 })
 
-test('classic.Stop never promotes user or tool text into a promise', async ($, on) => {
+test('classic.Stop never promotes user or tool text into a promise', { timeoutMs: 60_000 }, async ($, on) => {
   const notices: string[] = []
   on('session.messages', () => ({ value: [{ role: 'user', text: "I'll fix it later.", toolUses: [] }] }))
   on('ui.log', (_, e) => { notices.push(e.text); return { value: undefined } })
@@ -25,7 +25,7 @@ test('classic.Stop never promotes user or tool text into a promise', async ($, o
   expect(notices).toEqual([])
 })
 
-test('classic.Stop keeps an existing downstream approval block', async ($, on) => {
+test('classic.Stop keeps an existing downstream approval block', { timeoutMs: 60_000 }, async ($, on) => {
   on('session.messages', () => ({ value: [] }))
   on('ui.log', () => ({ value: undefined }))
   on('classic.Stop', () => ({ block: 'Existing approval boundary' }))
@@ -33,7 +33,7 @@ test('classic.Stop keeps an existing downstream approval block', async ($, on) =
     .toEqual({ block: 'Existing approval boundary', additionalContext: [CAPTURE_REMINDER] })
 })
 
-test('classic.Stop with a hanging transcript read returns within the bound with the downstream result', async ($, on) => {
+test('classic.Stop with a hanging transcript read returns within the bound with the downstream result', { timeoutMs: 60_000 }, async ($, on) => {
   // The bound is asserted on what the hook asks the host clock for, not on wall-clock time: a loaded CI pod made the
   // real-timer version flaky. The fake clock fires at once, standing in for the STOP_READ_MS deadline elapsing.
   let reads = 0

@@ -57,7 +57,7 @@ export const PROVIDER_NAMES: Record<string, string> = { antigravity: 'Antigravit
 export const nonNegative = (v: unknown): number | null => typeof v === 'number' && Number.isFinite(v) && v >= 0 ? v : null
 
 /** The "used" line of an account without a usage measurement (e.g. Antigravity), from the server's `consumption` field:
- * metered runs and tokens (input + output) of the last 24 h, then 7 d, then the last use. Never a percentage of a limit.
+ * attempts (metered runs) of the last 24 h, then 7 d, then the last use. Never a percentage of a limit or a remaining quota.
  * Null when the server sent no well-formed consumption (an older server, or a measured account). */
 export function consumptionLine(a: Pick<Account, 'provider' | 'consumption'>, now = Date.now()): string | null {
   const c = a.consumption as Record<string, unknown> | undefined
@@ -70,10 +70,10 @@ export function consumptionLine(a: Pick<Account, 'provider' | 'consumption'>, no
   const day = win(c.last_24h), week = win(c.last_7d)
   if (!day || !week) return null
   const name = PROVIDER_NAMES[a.provider] ?? a.provider
-  const runs = (n: number) => `${n} run${n === 1 ? '' : 's'}`
+  const attempts = (n: number) => `${n} attempt${n === 1 ? '' : 's'}`
   const last = typeof c.last_used_at === 'string' && Number.isFinite(Date.parse(c.last_used_at))
     ? ` · last ${ago(new Date(Math.min(Date.parse(c.last_used_at), now)).toISOString(), now)} ago` : ''
-  return `${name}: ${runs(day.runs)} · ${tokens(day.tok)} tok (24 h) · ${runs(week.runs)} · ${tokens(week.tok)} tok (7 d)${last}`
+  return `${name}: ${attempts(day.runs)} (24 h) · ${attempts(week.runs)} (7 d)${last}`
 }
 
 export function windowLabel(w: UsageWindow): string {

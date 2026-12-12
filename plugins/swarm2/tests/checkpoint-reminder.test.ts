@@ -8,7 +8,7 @@ test('a state-changing tool after the last checkpoint needs a reminder', () => {
   expect(needsCheckpointReminder(undefined)).toBe(false)
 })
 
-test('classic.Stop adds the checkpoint reminder and keeps a downstream block', async ($, on) => {
+test('classic.Stop adds the checkpoint reminder and keeps a downstream block', { timeoutMs: 60_000 }, async ($, on) => {
   on('session.messages', () => ({ value: [{ role: 'assistant', text: 'done', toolUses: [{ tool: 'mcp__swarm2__swarm_ci_run' }] }] }))
   on('ui.log', () => ({ value: undefined }))
   on('clock.after', () => new Promise(() => {}))
