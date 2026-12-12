@@ -138,3 +138,15 @@ test('receipt-consistent lifecycle text: external HTTP-only and unknown read unc
   expect(line('deployed', 'deployed to prod via Bunnyshell, revision aaaaaaa', 30).text).toContain('revision aaaaaaa')
   expect(releaseLines(deployWith(release({ observed_revision: A, observation: 'exact', observed_via: 'bunnyshell' })), NOW)!.color).toBe('green')
 })
+
+test('an unknown deployment followed by a later success without an observed revision reads unavailable and unconfirmed, never healthy at a sha', () => {
+  const detail = 'deploy to prod: outcome unknown; a later deploy reported success, runtime revision unavailable (production unconfirmed)'
+  const text = line('deployed', detail, 30).text
+  expect(text).toContain('runtime revision unavailable')
+  expect(text).toContain('production unconfirmed')
+  expect(text).not.toMatch(/healthy at/)
+  const lines = releaseLines(deployWith(release({ observation: 'unavailable', health: 'healthy', health_status: 200 }), { status: 'succeeded' }), NOW)!
+  expect(lines.release).toContain('observed unavailable')
+  expect(`${lines.release} ${lines.health}`).not.toMatch(/healthy at/)
+  expect(lines.color).not.toBe('green')
+})
