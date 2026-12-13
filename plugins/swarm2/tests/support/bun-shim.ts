@@ -11,19 +11,27 @@
 import { basename, dirname, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { plugin } from 'bun'
+import { existsSync } from 'node:fs'
+import { createRequire } from 'node:module'
+import { innerRunDetail } from './inner-run.ts'
 import { describe as bunDescribe, expect, test as bunTest } from 'bun:test'
 
 const CHILD = 'SWARM2_PLUGIN_TEST_CHILD'
 const PLUGIN_DIR = resolve(dirname(fileURLToPath(import.meta.url)), '../..')
 const ENGINE_TIMEOUT_MS = 280_000
+// The existing createRedactor lives in the repo's src/, outside the published package, so it is resolved at run time
+// (the shim is only preloaded by the repo's bunfig.toml). Without it the stderr tail is withheld rather than shown unredacted.
+const REDACT_TS = resolve(PLUGIN_DIR, '../../src/security/redact.ts')
+const withheld = () => ({ registerCredential() {}, redact: () => '[stderr withheld: src/security/redact.ts not found]' })
+const redactorFactory = existsSync(REDACT_TS) ? createRequire(import.meta.url)(REDACT_TS).createRedactor : withheld
 
 type Verdict = { ok: boolean; section: string }
-let run: Promise<{ verdicts: Map<string, Verdict>; tail: string }> | undefined
+let run: Promise<{ verdicts: Map<string, Verdict>; tail: string; detail: string }> | undefined
 
 /** One `claude plugin test` over the whole plugin; its `(pass)`/`(fail)` lines grouped under each `tests/<file>:` header. */
 const engineRun = () => run ??= (async () => {
   const proc = Bun.spawn(['claude', 'plugin', 'test', PLUGIN_DIR], { cwd: PLUGIN_DIR, stdout: 'pipe', stderr: 'pipe', env: { ...process.env, [CHILD]: '1', NO_COLOR: '1' } })
-  const [out, err] = await Promise.all([new Response(proc.stdout).text(), new Response(proc.stderr).text(), proc.exited])
+  const [out, err, code] = await Promise.all([new Response(proc.stdout).text(), new Response(proc.stderr).text(), proc.exited])
   const text = `${out}\n${err}`
   const verdicts = new Map<string, Verdict>()
   const sections = new Map<string, string[]>()
@@ -36,7 +44,7 @@ const engineRun = () => run ??= (async () => {
     if (row && file) verdicts.set(`${file}\0${row[2]}`, { ok: row[1] === 'pass', section: '' })
   }
   for (const [key, v] of verdicts) v.section = (sections.get(key.split('\0')[0]!) ?? []).join('\n')
-  return { verdicts, tail: text.trim().split('\n').slice(-25).join('\n') }
+  return { verdicts, tail: text.trim().split('\n').slice(-25).join('\n'), detail: innerRunDetail(redactorFactory, code, err) }
 })()
 
 const callerFile = () => {
@@ -62,10 +70,10 @@ const test = (name: string, ...rest: unknown[]) => {
     return bunTest.skip(name, () => {})
   }
   return bunTest(name, async () => {
-    const { verdicts, tail } = await engineRun()
+    const { verdicts, tail, detail } = await engineRun()
     const v = verdicts.get(key)
-    if (!v) throw new Error(`\`claude plugin test\` did not report "${key.replace('\0', ' › ')}":\n${tail}`)
-    if (!v.ok) throw new Error(`failed under \`claude plugin test\`:\n${v.section}`)
+    if (!v) throw new Error(`\`claude plugin test\` did not report "${key.replace('\0', ' › ')}":\n${tail}\n${detail}`)
+    if (!v.ok) throw new Error(`failed under \`claude plugin test\`:\n${v.section}\n${detail}`)
   }, ENGINE_TIMEOUT_MS) // the engine's timeoutMs bounds its own run, not this wait on the shared `claude plugin test` run
 }
 
