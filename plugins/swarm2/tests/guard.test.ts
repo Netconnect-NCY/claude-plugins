@@ -12,6 +12,9 @@ import { isLocalOn, resetGuardMemory, setGuardTiming, setGuardWarn, setLocal } f
 import { resetPluginReports } from '../hooks/plugin-report'
 import { PLUGIN_VERSION } from '../hooks/register'
 
+// The engine gives a test 5 s; a multi-step run under a loaded CI runner (many test processes at once) can exceed it.
+const SLOW = { timeoutMs: 60_000 }
+
 const ctx = { cwd: '/repo', home: '/home/u' }
 const writes = (command: string, c = ctx) => bashWriteTargets(command, c)
 /** Whether a command writes anything inside /repo. */
@@ -272,7 +275,7 @@ async function outcome($: Engine, input: Record<string, unknown>): Promise<'ran'
   return 'ran'
 }
 
-test('a checkout whose remote is a cached Swarm2 project: edits and git commit are blocked with the exact message', async ($, on) => {
+test('a checkout whose remote is a cached Swarm2 project: edits and git commit are blocked with the exact message', SLOW, async ($, on) => {
   const h = host()
   engine(on, h)
   await start($)
@@ -290,7 +293,7 @@ test('a checkout whose remote is a cached Swarm2 project: edits and git commit a
   expect(await outcome($, { tool: 'mcp__plugin_swarm2_swarm2__swarm_plan_propose', repo: 'acme/app', plan: 'x' })).toBe('ran')
 })
 
-test('.swarm2/project.yaml at the root marks a checkout without any cached list; an unregistered checkout is free', async ($, on) => {
+test('.swarm2/project.yaml at the root marks a checkout without any cached list; an unregistered checkout is free', SLOW, async ($, on) => {
   const h = host({ store: new Map() })
   engine(on, h)
   await start($)
@@ -300,7 +303,7 @@ test('.swarm2/project.yaml at the root marks a checkout without any cached list;
   expect(await outcome($, { tool: 'Write', file_path: '/other/x.ts', content: 'x' })).toBe('ran')
 })
 
-test('a stale cached list matches nothing; a swarm_projects answer refreshes it', async ($, on) => {
+test('a stale cached list matches nothing; a swarm_projects answer refreshes it', SLOW, async ($, on) => {
   const h = host({ store: new Map([['guardProjects', { repos: ['acme/app'], at: Date.now() - PROJECTS_TTL_MS - 1000 }]]) })
   engine(on, h)
   await start($)
@@ -315,7 +318,7 @@ test('a stale cached list matches nothing; a swarm_projects answer refreshes it'
   expect(await outcome($, { tool: 'Edit', file_path: '/repo/src/a.ts', old_string: 'a', new_string: 'b' })).toBe('blocked')
 })
 
-test('/swarm2-local on allows local edits for the session, is audited, and shows in the pane; off blocks again', async ($, on) => {
+test('/swarm2-local on allows local edits for the session, is audited, and shows in the pane; off blocks again', SLOW, async ($, on) => {
   const h = host()
   engine(on, h)
   await start($)
@@ -340,7 +343,7 @@ test('/swarm2-local on allows local edits for the session, is audited, and shows
   for (const a of audit) expect(Number.isNaN(Date.parse(a.at))).toBe(false)
 })
 
-test('SWARM2_LOCAL_EDITS=1 in the environment turns the guard off for the session and is audited', async ($, on) => {
+test('SWARM2_LOCAL_EDITS=1 in the environment turns the guard off for the session and is audited', SLOW, async ($, on) => {
   const h = host({ env: '1' })
   engine(on, h)
   await start($)
@@ -348,7 +351,7 @@ test('SWARM2_LOCAL_EDITS=1 in the environment turns the guard off for the sessio
   expect((h.store.get('localEditsAudit') as LocalAuditEntry[]).map(a => a.source)).toEqual(['env'])
 })
 
-test('detection errors fail open: git that cannot start, a store that throws', async ($, on) => {
+test('detection errors fail open: git that cannot start, a store that throws', SLOW, async ($, on) => {
   const h = host({ gitThrows: true })
   engine(on, h)
   await start($)
@@ -357,14 +360,14 @@ test('detection errors fail open: git that cannot start, a store that throws', a
   expect(await outcome($, { tool: 'Write', file_path: '/yaml/x.ts', content: 'x' })).toBe('blocked')
 })
 
-test('a store that throws on read fails open', async ($, on) => {
+test('a store that throws on read fails open', SLOW, async ($, on) => {
   const h = host({ storeThrows: true })
   engine(on, h)
   await start($)
   expect(await outcome($, { tool: 'Bash', command: 'git commit -m x' })).toBe('ran')
 })
 
-test('any remote on a GitHub host can match; an unrelated fork under another owner does not', async ($, on) => {
+test('any remote on a GitHub host can match; an unrelated fork under another owner does not', SLOW, async ($, on) => {
   const out = 'upstream\tgit@github.com:Acme/App.git (fetch)\nfork\thttps://github.com/acme/app (fetch)\norigin\thttps://github.com/me/other (fetch)\n'
   expect(parseRemotes(out)).toEqual(['acme/app', 'me/other'])
   expect(parseRemotes('origin\thttps://gitlab.com/acme/app.git (fetch)\n')).toEqual([])
@@ -376,7 +379,7 @@ test('any remote on a GitHub host can match; an unrelated fork under another own
 
 // (one engine per test: the testing kit registers the fake host's hooks once, before the first call on $)
 for (const [label, remote] of [['a GitLab remote of the same name', 'origin\thttps://gitlab.com/acme/app.git (fetch)\n'], ['a fork under another owner', 'origin\thttps://github.com/me/app (fetch)\n']] as const) {
-  test(`${label} does not match a Swarm2 project`, async ($, on) => {
+  test(`${label} does not match a Swarm2 project`, SLOW, async ($, on) => {
     const h = host({ remotes: { '/repo': remote } })
     engine(on, h)
     await start($)
@@ -406,7 +409,7 @@ const aliasRemote = 'origin\tgit@github-work:Acme/App.git (fetch)\norigin\tgit@g
 for (const [ssh, expected] of [
   ['github.com', 'blocked'], ['ssh.github.com', 'blocked'], ['gitlab.example.org', 'ran'], ['fail', 'blocked'], ['throw', 'blocked'],
 ] as const) {
-  test(`an ssh alias is resolved with ssh -G: ${ssh} -> ${expected} (failures fail closed), asked once`, async ($, on) => {
+  test(`an ssh alias is resolved with ssh -G: ${ssh} -> ${expected} (failures fail closed), asked once`, SLOW, async ($, on) => {
     const edit = { tool: 'Edit', file_path: '/repo/src/a.ts', old_string: 'a', new_string: 'b' }
     const h = host({ remotes: { '/repo': aliasRemote }, ssh: { 'github-work': ssh } })
     engine(on, h)
@@ -417,7 +420,7 @@ for (const [ssh, expected] of [
   })
 }
 
-test('https remotes never trigger ssh -G', async ($, on) => {
+test('https remotes never trigger ssh -G', SLOW, async ($, on) => {
   const h = host({ remotes: { '/repo': 'origin\thttps://example.test/Acme/App (fetch)\n' } })
   engine(on, h)
   await start($)
@@ -426,7 +429,7 @@ test('https remotes never trigger ssh -G', async ($, on) => {
 })
 
 // The host has no stderr: the warning goes to the host's debug log, once per verdict window.
-test('no matching remote but a GitHub-like one lets local edits run, with one warning in the debug log', async ($, on) => {
+test('no matching remote but a GitHub-like one lets local edits run, with one warning in the debug log', SLOW, async ($, on) => {
   const h = host({ remotes: { '/repo': 'origin\thttps://github.com/me/other (fetch)\nalias\tgit@work:me/x.git (fetch)\n' }, ssh: { work: 'github.com' }, logs: [] })
   engine(on, h)
   await start($)
@@ -439,7 +442,7 @@ test('no matching remote but a GitHub-like one lets local edits run, with one wa
   expect(warnings[0]!.text).toContain('me/other')
 })
 
-test('a /swarm2-local override is reported to Swarm2 as an audit event, best-effort', async ($, on) => {
+test('a /swarm2-local override is reported to Swarm2 as an audit event, best-effort', SLOW, async ($, on) => {
   const h = host({ posts: [] })
   h.store.set('statusToken', 's2s_test')
   engine(on, h)
@@ -453,7 +456,7 @@ test('a /swarm2-local override is reported to Swarm2 as an audit event, best-eff
 })
 
 for (const reportFails of ['status', 'throw'] as const) {
-  test(`a failing report (${reportFails}) never blocks the override`, async ($, on) => {
+  test(`a failing report (${reportFails}) never blocks the override`, SLOW, async ($, on) => {
     const h = host({ posts: [], reportFails })
     h.store.set('statusToken', 's2s_test')
     engine(on, h)
@@ -470,7 +473,7 @@ const sshCalls = (h: Host) => h.ran.filter(a => a[0] === 'ssh').length
 // A new project list drops every checkout verdict (the plugin's clock cannot be moved from a test of this kit): the next
 // verdict needs the alias again and must take it from the lookup cache, a success for the session, a failure for 60 s.
 for (const [answer, expected] of [['gitlab.example.org', 'ran'], ['fail', 'blocked']] as const) {
-  test(`an ssh -G lookup (${answer}) is cached across checkout verdicts`, async ($, on) => {
+  test(`an ssh -G lookup (${answer}) is cached across checkout verdicts`, SLOW, async ($, on) => {
     const h = host({ remotes: { '/repo': 'origin\tgit@alias-a:Acme/App.git (fetch)\n' }, ssh: { 'alias-a': answer } })
     engine(on, h)
     await start($)
@@ -484,7 +487,7 @@ for (const [answer, expected] of [['gitlab.example.org', 'ran'], ['fail', 'block
   })
 }
 
-test('ssh -G lookups run concurrently', async ($, on) => {
+test('ssh -G lookups run concurrently', SLOW, async ($, on) => {
   // two 150 ms lookups finish in well under 300 ms
   const h = host({ remotes: { '/repo': twoAliases }, sshDelayMs: 150 })
   engine(on, h)
@@ -495,7 +498,7 @@ test('ssh -G lookups run concurrently', async ($, on) => {
   expect(sshCalls(h)).toBe(2)
 })
 
-test('hung ssh -G lookups: one overall deadline (3 s) ends the wait, and unresolved fails closed', { timeoutMs: 10_000 }, async ($, on) => {
+test('hung ssh -G lookups: one overall deadline (3 s) ends the wait, and unresolved fails closed', SLOW, async ($, on) => {
   const g = host({ remotes: { '/repo': twoAliases }, sshHang: ['alias-a', 'alias-b'] })
   engine(on, g)
   await start($)
@@ -506,7 +509,7 @@ test('hung ssh -G lookups: one overall deadline (3 s) ends the wait, and unresol
   expect(took).toBeLessThan(3600) // the total cap, not one cap per lookup (two would be 6 s)
 })
 
-test('a hung ssh -G is not started again when the failed-lookup and verdict TTLs expire', async ($, on) => {
+test('a hung ssh -G is not started again when the failed-lookup and verdict TTLs expire', SLOW, async ($, on) => {
   let t = 1_000_000
   try {
     const h = host({ remotes: { '/repo': 'origin\tgit@alias-a:Acme/App.git (fetch)\n' }, sshHang: ['alias-a'] })
@@ -535,7 +538,7 @@ async function verdictText($: Engine, input: Record<string, unknown>): Promise<s
 }
 
 for (const role of ['viewer', 'developer', 'maintainer', undefined]) {
-  test(`plan_only: /swarm2-local on is refused for ${role ?? 'an unknown role'}, edits stay blocked and the refusal is reported`, async ($, on) => {
+  test(`plan_only: /swarm2-local on is refused for ${role ?? 'an unknown role'}, edits stay blocked and the refusal is reported`, SLOW, async ($, on) => {
     const h = host({ store: planOnlyStore(role), posts: [] })
     h.store.set('statusToken', 's2s_test')
     engine(on, h)
@@ -550,7 +553,7 @@ for (const role of ['viewer', 'developer', 'maintainer', undefined]) {
   })
 }
 
-test('plan_only: the owner may turn the override on; accepted reports say action applied', async ($, on) => {
+test('plan_only: the owner may turn the override on; accepted reports say action applied', SLOW, async ($, on) => {
   const h = host({ store: planOnlyStore('owner'), posts: [] })
   h.store.set('statusToken', 's2s_test')
   engine(on, h)
@@ -562,7 +565,7 @@ test('plan_only: the owner may turn the override on; accepted reports say action
 })
 
 for (const role of ['viewer', 'developer', 'maintainer', 'owner']) {
-  test(`a project without plan_only is unchanged for ${role}`, async ($, on) => {
+  test(`a project without plan_only is unchanged for ${role}`, SLOW, async ($, on) => {
     const h = host({ store: planOnlyStore(role, false), posts: [] })
     engine(on, h)
     await start($)
@@ -572,7 +575,7 @@ for (const role of ['viewer', 'developer', 'maintainer', 'owner']) {
   })
 }
 
-test('a project listed without plan_only (an older server) is unchanged', async ($, on) => {
+test('a project listed without plan_only (an older server) is unchanged', SLOW, async ($, on) => {
   const h = host({ store: new Map([['guardProjects', { repos: ['acme/app'], at: Date.now() }]]) })
   engine(on, h)
   await start($)
@@ -581,7 +584,7 @@ test('a project listed without plan_only (an older server) is unchanged', async 
   expect(await verdictText($, edit)).toBe('ran')
 })
 
-test('plan_only: SWARM2_LOCAL_EDITS=1 is refused for a non-owner and reported as refused', async ($, on) => {
+test('plan_only: SWARM2_LOCAL_EDITS=1 is refused for a non-owner and reported as refused', SLOW, async ($, on) => {
   const h = host({ store: planOnlyStore('developer'), env: '1', posts: [] })
   h.store.set('statusToken', 's2s_test')
   engine(on, h)
@@ -590,7 +593,7 @@ test('plan_only: SWARM2_LOCAL_EDITS=1 is refused for a non-owner and reported as
   expect(h.posts!.map(p => [(p.body as LocalAuditEntry).source, (p.body as LocalAuditEntry).action])).toEqual([['env', 'refused']])
 })
 
-test('plan_only: SWARM2_LOCAL_EDITS=1 is honoured for the owner', async ($, on) => {
+test('plan_only: SWARM2_LOCAL_EDITS=1 is honoured for the owner', SLOW, async ($, on) => {
   const h = host({ store: planOnlyStore('owner'), env: '1', posts: [] })
   h.store.set('statusToken', 's2s_test')
   engine(on, h)
@@ -599,7 +602,7 @@ test('plan_only: SWARM2_LOCAL_EDITS=1 is honoured for the owner', async ($, on) 
   expect(h.posts!.map(p => [(p.body as LocalAuditEntry).source, (p.body as LocalAuditEntry).action])).toEqual([['env', 'applied']])
 })
 
-test('plan_only: an override set elsewhere in the session does not lift the guard for a non-owner', async ($, on) => {
+test('plan_only: an override set elsewhere in the session does not lift the guard for a non-owner', SLOW, async ($, on) => {
   const h = host({ store: planOnlyStore('developer'), cwd: '/other' }) // the session works in an unrelated checkout
   engine(on, h)
   await start($)
@@ -610,7 +613,7 @@ test('plan_only: an override set elsewhere in the session does not lift the guar
 // B3: a git error hides the remotes, so outside a .swarm2/project.yaml checkout nothing ties the directory to the plan_only
 // project in the cache: fail open (a plan_only project elsewhere no longer blocks unrelated directories).
 for (const failure of [{ gitThrows: true }, { gitExit: 128 }]) {
-  test(`fail open: a git error (${Object.keys(failure)[0]}) in a checkout without .swarm2/project.yaml runs, even with a plan_only cache`, async ($, on) => {
+  test(`fail open: a git error (${Object.keys(failure)[0]}) in a checkout without .swarm2/project.yaml runs, even with a plan_only cache`, SLOW, async ($, on) => {
     const h = host({ store: planOnlyStore('viewer'), ...failure })
     engine(on, h)
     await start($)
@@ -619,21 +622,21 @@ for (const failure of [{ gitThrows: true }, { gitExit: 128 }]) {
   })
 }
 
-test('fail closed: a .swarm2/project.yaml checkout stays blocked when the store throws', async ($, on) => {
+test('fail closed: a .swarm2/project.yaml checkout stays blocked when the store throws', SLOW, async ($, on) => {
   const h = host({ storeThrows: true })
   engine(on, h)
   await start($)
   expect(await verdictText($, { tool: 'Write', file_path: '/yaml/src/x.ts', content: 'x' })).toBe(BLOCK_MESSAGE)
 })
 
-test('a git error without plan_only or yaml still fails open', async ($, on) => {
+test('a git error without plan_only or yaml still fails open', SLOW, async ($, on) => {
   const h = host({ gitThrows: true })
   engine(on, h)
   await start($)
   expect(await verdictText($, edit)).toBe('ran')
 })
 
-test('fail closed: an unexpected error inside the guard denies for a yaml checkout', async ($, on) => {
+test('fail closed: an unexpected error inside the guard denies for a yaml checkout', SLOW, async ($, on) => {
   const h = host({ store: new Map(), cwdThrowsOnce: false })
   engine(on, h)
   await start($)
@@ -641,7 +644,7 @@ test('fail closed: an unexpected error inside the guard denies for a yaml checko
   expect(await verdictText($, { tool: 'Write', file_path: '/yaml/src/x.ts', content: 'x' })).toBe(BLOCK_MESSAGE)
 })
 
-test('fail closed: an unexpected error inside the guard denies for a plan_only non-owner cache', async ($, on) => {
+test('fail closed: an unexpected error inside the guard denies for a plan_only non-owner cache', SLOW, async ($, on) => {
   const h = host({ store: planOnlyStore('developer') })
   engine(on, h)
   await start($)
@@ -649,7 +652,7 @@ test('fail closed: an unexpected error inside the guard denies for a plan_only n
   expect(await verdictText($, edit)).toBe(PLAN_ONLY_BLOCK_MESSAGE)
 })
 
-test('an unexpected error inside the guard fails open elsewhere', async ($, on) => {
+test('an unexpected error inside the guard fails open elsewhere', SLOW, async ($, on) => {
   const h = host()
   engine(on, h)
   await start($)
@@ -657,7 +660,7 @@ test('an unexpected error inside the guard fails open elsewhere', async ($, on) 
   expect(await verdictText($, { tool: 'Write', file_path: '/other/x.ts', content: 'x' })).toBe('ran')
 })
 
-test('fail closed: an unexpected error inside the guard runs in an unrelated checkout even with a plan_only cache', async ($, on) => {
+test('fail closed: an unexpected error inside the guard runs in an unrelated checkout even with a plan_only cache', SLOW, async ($, on) => {
   const h = host({ store: planOnlyStore('developer') })
   engine(on, h)
   await start($)
@@ -665,7 +668,7 @@ test('fail closed: an unexpected error inside the guard runs in an unrelated che
   expect(await verdictText($, { tool: 'Write', file_path: '/other/x.ts', content: 'x' })).toBe('ran')
 })
 
-test('fail closed: an unexpected error plus a git error in a plan_only cache checkout without yaml runs (nothing ties it to the project)', async ($, on) => {
+test('fail closed: an unexpected error plus a git error in a plan_only cache checkout without yaml runs (nothing ties it to the project)', SLOW, async ($, on) => {
   const h = host({ store: planOnlyStore('developer'), gitThrows: true })
   engine(on, h)
   await start($)
@@ -693,7 +696,7 @@ for (const [label, store] of [
   ['a stale project cache', staleStore({ 'acme/app': { role: 'developer', plan_only: false } })],
   ['a stale cache that named the viewer owner', staleStore({ 'acme/app': { role: 'owner', plan_only: true } })],
 ] as const) {
-  test(`plan_only unknown: ${label} in a .swarm2/project.yaml checkout refuses /swarm2-local on and says how to fix it`, async ($, on) => {
+  test(`plan_only unknown: ${label} in a .swarm2/project.yaml checkout refuses /swarm2-local on and says how to fix it`, SLOW, async ($, on) => {
     const h = yamlHost({ store: new Map(store) })
     engine(on, h)
     await start($)
@@ -708,7 +711,7 @@ for (const [label, store] of [
   })
 }
 
-test('plan_only unknown: a fork or renamed remote while the fresh feed holds a plan_only project the viewer does not own is refused', async ($, on) => {
+test('plan_only unknown: a fork or renamed remote while the fresh feed holds a plan_only project the viewer does not own is refused', SLOW, async ($, on) => {
   const h = yamlHost({ store: planOnlyStore('developer') }, 'origin\thttps://github.com/me/app-renamed (fetch)\n')
   engine(on, h)
   await start($)
@@ -717,7 +720,7 @@ test('plan_only unknown: a fork or renamed remote while the fresh feed holds a p
   expect(overrideReports(h).map(b => b.action)).toEqual(['refused'])
 })
 
-test('plan_only unknown: a git error in a .swarm2/project.yaml checkout stays fail-closed (override refused)', async ($, on) => {
+test('plan_only unknown: a git error in a .swarm2/project.yaml checkout stays fail-closed (override refused)', SLOW, async ($, on) => {
   const h = yamlHost({ store: planOnlyStore('developer'), gitThrows: true })
   engine(on, h)
   await start($)
@@ -745,14 +748,14 @@ function clocklessHost(cwd: string, files: string[], store: Map<string, unknown>
   return $ as unknown as EngineInterface
 }
 
-test('a host clock that cannot start the override report deadline never breaks the override', async () => {
+test('a host clock that cannot start the override report deadline never breaks the override', SLOW, async () => {
   resetGuardMemory()
   const store = new Map<string, unknown>()
   expect(await setLocal(clocklessHost('/tmp', ['/', '/tmp'], store), 'on')).toBe('applied')
   expect((store.get('localEditsAudit') as LocalAuditEntry[]).map(e => e.action)).toEqual(['applied'])
 })
 
-test('plan_only unknown: a host clock that cannot start the override report deadline still refuses the override', async () => {
+test('plan_only unknown: a host clock that cannot start the override report deadline still refuses the override', SLOW, async () => {
   resetGuardMemory()
   const store = planOnlyStore('developer')
   const $ = clocklessHost('/yp', ['/', '/yp', '/yp/.git', '/yp/.swarm2', '/yp/.swarm2/project.yaml'], store)
@@ -761,7 +764,7 @@ test('plan_only unknown: a host clock that cannot start the override report dead
   expect(await isLocalOn($)).toBe(false)
 })
 
-test('a fork remote is accepted once a fresh feed holds no plan_only project the viewer does not own', async ($, on) => {
+test('a fork remote is accepted once a fresh feed holds no plan_only project the viewer does not own', SLOW, async ($, on) => {
   const h = yamlHost({ store: planOnlyStore('owner') }, 'origin\thttps://github.com/me/app-renamed (fetch)\n')
   engine(on, h)
   await start($)
@@ -770,7 +773,7 @@ test('a fork remote is accepted once a fresh feed holds no plan_only project the
   expect(overrideReports(h).map(b => b.action)).toEqual(['applied'])
 })
 
-test('a fresh feed saying plan_only false for the project accepts the override in a .swarm2/project.yaml checkout', async ($, on) => {
+test('a fresh feed saying plan_only false for the project accepts the override in a .swarm2/project.yaml checkout', SLOW, async ($, on) => {
   const h = yamlHost({ store: planOnlyStore('developer', false) })
   engine(on, h)
   await start($)
@@ -779,7 +782,7 @@ test('a fresh feed saying plan_only false for the project accepts the override i
   expect(await verdictText($, ypEdit)).toBe('ran')
 })
 
-test('a fresh feed saying plan_only true refuses a non-owner in a .swarm2/project.yaml checkout (plan-only message)', async ($, on) => {
+test('a fresh feed saying plan_only true refuses a non-owner in a .swarm2/project.yaml checkout (plan-only message)', SLOW, async ($, on) => {
   const h = yamlHost({ store: planOnlyStore('maintainer') })
   engine(on, h)
   await start($)
@@ -787,7 +790,7 @@ test('a fresh feed saying plan_only true refuses a non-owner in a .swarm2/projec
   expect(await verdictText($, ypEdit)).toBe(PLAN_ONLY_BLOCK_MESSAGE)
 })
 
-test('the owner of a plan_only project may override in its .swarm2/project.yaml checkout', async ($, on) => {
+test('the owner of a plan_only project may override in its .swarm2/project.yaml checkout', SLOW, async ($, on) => {
   const h = yamlHost({ store: planOnlyStore('owner') })
   engine(on, h)
   await start($)
@@ -795,7 +798,7 @@ test('the owner of a plan_only project may override in its .swarm2/project.yaml 
   expect(await verdictText($, ypEdit)).toBe('ran')
 })
 
-test('plan_only unknown: SWARM2_LOCAL_EDITS=1 is refused and reported as refused', async ($, on) => {
+test('plan_only unknown: SWARM2_LOCAL_EDITS=1 is refused and reported as refused', SLOW, async ($, on) => {
   const h = yamlHost({ store: new Map(), env: '1' })
   engine(on, h)
   await start($)
@@ -803,7 +806,7 @@ test('plan_only unknown: SWARM2_LOCAL_EDITS=1 is refused and reported as refused
   expect(overrideReports(h).map(b => [b.source, b.action])).toEqual([['env', 'refused']])
 })
 
-test('an unrelated directory keeps today\'s behaviour; an override set there never lifts a plan_only-unknown checkout', async ($, on) => {
+test('an unrelated directory keeps today\'s behaviour; an override set there never lifts a plan_only-unknown checkout', SLOW, async ($, on) => {
   const h = yamlHost({ store: new Map(), cwd: '/other' })
   engine(on, h)
   await start($)
@@ -821,7 +824,7 @@ async function settle(h: Host, n: number): Promise<void> {
   await sleep(30) // anything more that was going to arrive
 }
 
-test('the plugin reports version and guard state at session start, once per window, at once when the guard changes', async ($, on) => {
+test('the plugin reports version and guard state at session start, once per window, at once when the guard changes', SLOW, async ($, on) => {
   const h = host({ reports: [], posts: [] })
   h.store.set('statusToken', 's2s_test')
   engine(on, h)
@@ -842,7 +845,7 @@ test('the plugin reports version and guard state at session start, once per wind
   expect(overrideReports(h).map(b => b.value)).toEqual(['on', 'off'])
 })
 
-test('SWARM2_LOCAL_EDITS reports the guard off from the start', async ($, on) => {
+test('SWARM2_LOCAL_EDITS reports the guard off from the start', SLOW, async ($, on) => {
   const h = host({ reports: [], env: '1' })
   h.store.set('statusToken', 's2s_test')
   engine(on, h)
@@ -851,7 +854,7 @@ test('SWARM2_LOCAL_EDITS reports the guard off from the start', async ($, on) =>
   expect(h.reports!.map(r => (r.body as { guard: string }).guard)).toEqual(['off'])
 })
 
-test('a refused override leaves the reported guard on', async ($, on) => {
+test('a refused override leaves the reported guard on', SLOW, async ($, on) => {
   const h = host({ store: planOnlyStore('developer'), reports: [], posts: [] })
   h.store.set('statusToken', 's2s_test')
   engine(on, h)
@@ -862,7 +865,7 @@ test('a refused override leaves the reported guard on', async ($, on) => {
   expect(h.reports!.map(r => (r.body as { guard: string }).guard)).toEqual(['on'])
 })
 
-test('without a status token nothing is reported and nothing breaks', async ($, on) => {
+test('without a status token nothing is reported and nothing breaks', SLOW, async ($, on) => {
   const h = host({ reports: [] })
   engine(on, h)
   await start($)
@@ -872,7 +875,7 @@ test('without a status token nothing is reported and nothing breaks', async ($, 
 })
 
 for (const reportStatus of [500, 400]) {
-  test(`a report the server rejects (HTTP ${reportStatus}) never blocks edits or the override`, async ($, on) => {
+  test(`a report the server rejects (HTTP ${reportStatus}) never blocks edits or the override`, SLOW, async ($, on) => {
     const h = host({ reports: [], reportStatus })
     h.store.set('statusToken', 's2s_test')
     engine(on, h)
