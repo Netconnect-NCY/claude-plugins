@@ -1,4 +1,5 @@
 import { expect, test } from 'claude-code/testing'
+import type { PlanTask } from '../types'
 import { footer, settingsFooterLine } from '../hooks/pane/footer'
 import { header, rollUp } from '../hooks/pane/header'
 import { flat, rowsOf } from '../hooks/pane/line'
@@ -6,6 +7,7 @@ import { accounts } from '../hooks/pane/sections/accounts'
 import { ci } from '../hooks/pane/sections/ci'
 import { capacity, messages, others, speed } from '../hooks/pane/sections/more'
 import { needsYou } from '../hooks/pane/sections/needs-you'
+import { plans } from '../hooks/pane/sections/plans'
 import { queue } from '../hooks/pane/sections/queue'
 import { runs } from '../hooks/pane/sections/runs'
 import { ship } from '../hooks/pane/sections/ship'
@@ -114,6 +116,47 @@ test('queue: each repo its heading and entries; a short budget cuts entries and 
   expect(texts(cut).some(l => MORE.test(l))).toBe(true)
   expect(texts(cut).join('\n')).toMatch(/acme\/a queue/)
   expect(queue(inputOf(feedOf()), 8)).toEqual([])
+})
+
+const planTask = (n: number, over: Partial<PlanTask> = {}): PlanTask => ({
+  id: `t${n}`, title: `plan ${n}`, state: 'running', state_reason: null, auto_start_at: null, steps_done: 0, steps_total: 3, ...over,
+})
+
+test('plans: each state in words, the human-blocked first, then the planning, then the running', () => {
+  const d = inputOf(feedOf({ tasks: [
+    planTask(1, { state: 'running', steps_done: 1, steps_total: 4 }),
+    planTask(2, { state: 'planning', state_reason: 'queued behind 3 planners' }),
+    planTask(3, { state: 'plan_ready', auto_start_at: iso(-3600) }),
+    planTask(4, { state: 'awaiting_owner' }),
+    planTask(5, { state: 'awaiting_confirmation' }),
+    planTask(6, { state: 'planning', state_reason: 'planner working' }),
+  ] }))
+  const lines = texts(plans(d))
+  expect(lines).toHaveLength(6)
+  expect(lines[0]).toMatch(/^ {2}plan ready: starts at \d\d:\d\d or accept · “plan 3”$/)
+  expect(lines[1]).toBe('  waiting for owner approval · “plan 4”')
+  expect(lines[2]).toBe('  needs your answer · “plan 5”')
+  expect(lines[3]).toBe('  planning: waiting for a planner slot · “plan 2”')
+  expect(lines[4]).toBe('  planning: planner running · “plan 6”')
+  expect(lines[5]).toBe('  running: block 2/4 · “plan 1”')
+})
+
+test('plans: a plan ready without auto_start_at waits for the accept; input_required is a question', () => {
+  const d = inputOf(feedOf({ tasks: [planTask(1, { state: 'plan_ready' }), planTask(2, { state: 'running', state_reason: 'input_required' })] }))
+  expect(texts(plans(d))).toEqual(['  plan ready: accept · “plan 1”', '  needs your answer · “plan 2”'])
+})
+
+test('plans: more than six collapse to one count line; a short budget keeps what fits with +N more', () => {
+  const many = Array.from({ length: 7 }, (_, i) => planTask(i + 1, { state: i < 2 ? 'plan_ready' : i < 4 ? 'planning' : 'running' }))
+  const d = inputOf(feedOf({ tasks: many }))
+  expect(texts(plans(d))).toEqual(['7 plans · 2 planning · 2 waiting for you'])
+  const six = inputOf(feedOf({ tasks: many.slice(0, 6) }))
+  expect(texts(plans(six))).toHaveLength(6)
+  const cut = texts(plans(six, 3))
+  expect(cut).toHaveLength(3)
+  expect(cut.at(-1)).toMatch(MORE)
+  expect(plans(six, 0)).toEqual([])
+  expect(plans(inputOf(feedOf()))).toEqual([])
 })
 
 const ciOverview = {

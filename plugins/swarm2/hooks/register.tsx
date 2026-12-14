@@ -27,6 +27,7 @@ import { parseCi, parseTrain } from './ci'
 import { parseCiOverview } from './ci-overview'
 import { parseQueue } from './queue'
 import { parseSpeed } from './pane/speed'
+import { planningPart } from './plans-status'
 import { moving } from './delivery'
 import { parseDeploy, parseLifecycle } from './lifecycle'
 import { settingsStatusParts } from './settings'
@@ -44,7 +45,7 @@ import {
 } from './toasts'
 
 /** Keep equal to .claude-plugin/plugin.json `version` (a test checks it); shown in the pane's footer. */
-export const PLUGIN_VERSION = '0.6.356'
+export const PLUGIN_VERSION = '0.6.357'
 
 /** PROD for the production host; custom servers show their configured host. */
 export function environmentLabel(base: string): { name: string; host: string } {
@@ -294,6 +295,8 @@ function statusLine(f: Feed, env = '', local = false): string | undefined {
   const parts: string[] = []
   if (active) parts.push(`${active} running`)
   if (waiting) parts.push(`${waiting} waiting for quota`)
+  const planning = planningPart(f.tasks)
+  if (planning) parts.push(planning)
   if (deploying) parts.push(`${deploying} deploying`)
   if (f.attention.length) parts.push(`${f.attention.length} need you`)
   if (tight && active) parts.push(`${tight.a.provider} ${windowLabel(tight.w)} ${Math.round(tight.w.used_pct ?? 0)}%`)

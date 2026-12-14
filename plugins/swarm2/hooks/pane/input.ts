@@ -1,5 +1,5 @@
 // Everything the pane's sections read, prepared once per draw from the feed and the pane's own state.
-import type { Account, CiOverview, Feed, Queue, Run } from '../../types'
+import type { Account, CiOverview, Feed, PlanTask, Queue, Run } from '../../types'
 import type { TopBlocker } from '../top-blocker'
 import type { ControlSpeed } from '../../types'
 import { delivering } from '../ci'
@@ -48,6 +48,8 @@ export interface PaneInput {
   mine: Run[]
   finished: Run[]
   queue: Queue
+  /** the plans and tasks of the feed; empty on older servers */
+  tasks: PlanTask[]
   speed: ControlSpeed | null
   ciOv: CiOverview | null
   delivery: DeliverySection | null
@@ -102,6 +104,7 @@ export function preparePane(f: Feed, c: PaneContext): PaneInput {
     finished: finishedRuns(f.runs),
     // parsed again: a value stored by an earlier build is not trusted either
     queue: parseQueue(f.queue),
+    tasks: f.tasks ?? [],
     speed: parseSpeed(f.speed),
     ciOv: f.source === 'control' ? parseCiOverview(f.ci_overview) : null,
     delivery: f.deployments.length > 0 ? deliverySection(f.deployments, c.now) : null,

@@ -345,6 +345,19 @@ export type RepoQueue = { repo: string; entries: QueueEntry[]; more: number }
 /** only repos with at least one unfinished run, capped at 10; more_repos counts the rest */
 export type Queue = { repos: RepoQueue[]; more_repos: number }
 
+/** One plan or task of the control feed (`tasks`): its planner run, the owner's approval, the answer it waits for, or its blocks. Other
+ * states are not drawn by the pane. title and state_reason are redacted like the queue's; steps are the running task's blocks. */
+export type PlanTask = {
+  id: string
+  title: string | null
+  state: 'planning' | 'plan_ready' | 'awaiting_owner' | 'awaiting_confirmation' | 'running'
+  state_reason?: string | null
+  /** plan_ready: when the plan starts on its own (ISO time); null when it waits for the owner's accept */
+  auto_start_at?: string | null
+  steps_done?: number | null
+  steps_total?: number | null
+}
+
 /** Seconds per stage; stages with count 0 are omitted. A single run's stage has count 1 and p50 = p90 = its seconds. */
 export interface ControlSpeedStage { stage: string; count: number; p50: number; p90: number }
 /** One of the viewer's OWN recent runs; deploy only when the viewer may view that project's deploys; url = absolute run timings page
@@ -471,6 +484,8 @@ export type Feed = {
   speed?: ControlSpeed | null
   /** CI machinery (control feed only): verifier pods, GitHub dispatches, pod resources; null without an organisation; absent on older servers. */
   ci_overview?: CiOverview | null
+  /** Plans and tasks (control feed only); absent on older servers (treat as empty). */
+  tasks?: PlanTask[]
   error: string | null
   checkedAt: string | null
 }

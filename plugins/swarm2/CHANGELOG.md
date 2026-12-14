@@ -1,6 +1,6 @@
 # Changelog
 
-## 0.6.356
+## 0.6.357
 
 - The plugin's tests also run under plain `bun test plugins/swarm2/tests`: a Bun preload stands in for `claude-code/testing` and checks each engine test against one `claude plugin test` run.
 - Versions and the changelog are assembled at publication: each change adds a `changes/<slug>.md` fragment, and the
@@ -17,6 +17,7 @@
 - The pane ends with a folded dim `? legend` line; press it to see what each colour and symbol means (at most 8 lines).
 - The pane's DELIVERY heading shows the control feed's live merge counts (today, last 24 h, latest merge), dropping the latest merge and then the 24 h count when the pane is too narrow.
 - The pane DELIVERY history shows one line per change (by PR, or merge SHA without a PR): its most decisive deployment, with superseded or duplicate rows folded into a "+N replaced" suffix.
+- Pane: a plans section lists the plans and tasks that wait for you first, then those planning, then those running (control feed `tasks`); the status line shows the planning count (`K planning`).
 - Tests: a regression test pins the pane footer's plugin version and "(latest vY)" notice.
 - The pane is laid out against its row budget: a header roll-up with a stale marker, NEEDS YOU never cut, sections cut with "+N more", and a pinned footer with each active repo's conflict mode, autopilot, auto-merge, merge mode and plan_only, the update time, plugin version and the legend (documented in the README; `NO_COLOR` is honoured).
 - The Swarm2 pane settles every finished deploy (superseded, outcome unknown, skipped) with a mark instead of the running spinner: a superseded row reads "superseded by" or "already live via" the newer deploy, and older rows of a change collapse once its newer deploy is live.

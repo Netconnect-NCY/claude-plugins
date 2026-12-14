@@ -29,6 +29,17 @@ test('layout at bodyRows 24: within the budget, header first, NEEDS YOU whole, t
   expect(shown.join('\n')).toMatch(/conflict wait/)
 })
 
+test('layout: the plans section sits after the runs and stays within the budget', () => {
+  const feed = feedOf({
+    runs: [run(1)],
+    tasks: [{ id: 't1', title: 'plan', state: 'plan_ready', state_reason: null, auto_start_at: null }],
+  })
+  const d = inputOf(feed, { rows: 24 })
+  const shown = texts(layoutPane(d))
+  expect(rowsUsed(d)).toBeLessThanOrEqual(24)
+  expect(shown.findIndex(l => l.includes('plan ready: accept'))).toBeGreaterThan(shown.findIndex(l => l.includes('acme/app')))
+})
+
 test('layout at bodyRows 60: every section in full, no +N more, sections apart by a blank row', () => {
   const d = inputOf(busy(), { rows: 60 })
   const shown = texts(layoutPane(d))
