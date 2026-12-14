@@ -51,9 +51,31 @@ export interface PaneInput {
   speed: ControlSpeed | null
   ciOv: CiOverview | null
   delivery: DeliverySection | null
+  /** the control feed's merged-PR counters; absent on an older server */
+  live?: LiveCounts
 }
 
 export const isPool = (a: Account): boolean => a.owner.startsWith('pool')
+
+/** The control feed's merged-PR counters: viewer timezone for "today", and the latest merge (null when none). */
+export interface LiveCounts {
+  today: number
+  last_24h: number
+  last_7d: number
+  last: { pr_number: number; title: string; at: string } | null
+}
+
+const counter = (v: unknown): number | null => typeof v === 'number' && Number.isInteger(v) && v >= 0 ? v : null
+
+/** Validates the untrusted, optional `live` of the control feed: an older server omits it, and a malformed value reads as absent. */
+export function parseLive(value: unknown): LiveCounts | undefined {
+  if (!value || typeof value !== 'object') return undefined
+  const v = value as Record<string, unknown>
+  const today = counter(v.today), last24h = counter(v.last_24h), last7d = counter(v.last_7d)
+  if (today === null || last24h === null || last7d === null) return undefined
+  const last = v.last as LiveCounts['last'] | undefined
+  return { today, last_24h: last24h, last_7d: last7d, last: last && typeof last === 'object' ? last : null }
+}
 
 export type PaneContext = Pick<PaneInput, 'now' | 'spin' | 'cols' | 'rows' | 'env' | 'pluginVersion' | 'pollNote' | 'local' | 'blocker' | 'opened' | 'ciFolded' | 'legendOpen'> & { mode?: PaneMode }
 
@@ -83,5 +105,7 @@ export function preparePane(f: Feed, c: PaneContext): PaneInput {
     speed: parseSpeed(f.speed),
     ciOv: f.source === 'control' ? parseCiOverview(f.ci_overview) : null,
     delivery: f.deployments.length > 0 ? deliverySection(f.deployments, c.now) : null,
+    // not in the Feed type yet: read off the raw feed, validated here
+    live: parseLive((f as Feed & { live?: unknown }).live),
   }
 }
