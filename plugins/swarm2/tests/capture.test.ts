@@ -19,6 +19,7 @@ test('classic.Stop never promotes user or tool text into a promise', { timeoutMs
   const notices: string[] = []
   on('session.messages', () => ({ value: [{ role: 'user', text: "I'll fix it later.", toolUses: [] }] }))
   on('ui.log', (_, e) => { notices.push(e.text); return { value: undefined } })
+  on('clock.after', () => new Promise(() => {}))
   on('classic.Stop', () => ({}))
   expect(await $.classic.Stop({ stop_hook_active: false })).toEqual({})
   await Promise.resolve()
@@ -28,6 +29,7 @@ test('classic.Stop never promotes user or tool text into a promise', { timeoutMs
 test('classic.Stop keeps an existing downstream approval block', { timeoutMs: 60_000 }, async ($, on) => {
   on('session.messages', () => ({ value: [] }))
   on('ui.log', () => ({ value: undefined }))
+  on('clock.after', () => new Promise(() => {}))
   on('classic.Stop', () => ({ block: 'Existing approval boundary' }))
   expect(await $.classic.Stop({ stop_hook_active: true, last_assistant_message: "I'll fix it later." }))
     .toEqual({ block: 'Existing approval boundary', additionalContext: [CAPTURE_REMINDER] })

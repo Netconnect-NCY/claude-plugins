@@ -174,6 +174,10 @@ type Host = {
   /** `ssh -G` for these aliases never answers; others wait sshDelayMs first */
   sshHang?: string[]
   sshDelayMs?: number
+  /** `ssh -G` answers wait here until the test releases them (a latch, no wall clock) */
+  sshGate?: (() => void)[]
+  /** the host clock never fires: no deadline can race a slow (loaded) runner */
+  frozenClock?: boolean
   /** session.cwd throws on its first call after the session started (an internal error inside the guard) */
   cwdThrowsOnce?: boolean
   /** what the plugin wrote with $.ui.log */
@@ -205,7 +209,7 @@ function engine(on: On, h: Host) {
   on('ui.toast', () => ({ value: undefined }))
   on('ui.log', (_, e) => { h.logs?.push({ text: e.text, to: e.to }); return { value: undefined } })
   on('clock.every', () => ({ value: undefined }))
-  on('clock.after', (_, e) => new Promise(resolve => { realTimer.setTimeout(() => resolve({ value: undefined }), e.ms) }))
+  on('clock.after', (_, e) => h.frozenClock ? new Promise(() => {}) : new Promise(resolve => { realTimer.setTimeout(() => resolve({ value: undefined }), e.ms) }))
   on('http.fetch', (_, e) => {
     const raw = e as unknown as { url: string; init?: Record<string, unknown> } & Record<string, unknown>
     const init = { url: raw.url, ...(raw.init ?? raw) } as { url: string; method?: string; headers?: Record<string, string>; body?: string }
@@ -244,6 +248,8 @@ function engine(on: On, h: Host) {
     if (e.argv[0] === 'sh') return { value: { exitCode: 0, stdout: `/home/u\n${h.env ?? ''}`, stderr: '', isStdoutTruncated: false, isStderrTruncated: false } }
     if (e.argv[0] === 'ssh') {
       if (h.sshHang?.includes(e.argv[2] ?? '')) return new Promise(() => {}) as never
+      const gate = h.sshGate
+      if (gate) return new Promise(r => gate.push(() => r({ value: { exitCode: 0, stdout: `hostname gitlab.example.org\n`, stderr: '', isStdoutTruncated: false, isStderrTruncated: false } }))) as never
       const delay = h.sshDelayMs
       if (delay) return new Promise(r => realTimer.setTimeout(() => r({ value: { exitCode: 0, stdout: `hostname gitlab.example.org\n`, stderr: '', isStdoutTruncated: false, isStderrTruncated: false } }), delay)) as never
       const a = h.ssh?.[e.argv[2] ?? ''] ?? 'throw'
@@ -276,7 +282,7 @@ async function outcome($: Engine, input: Record<string, unknown>): Promise<'ran'
 }
 
 test('a checkout whose remote is a cached Swarm2 project: edits and git commit are blocked with the exact message', SLOW, async ($, on) => {
-  const h = host()
+  const h = host({ frozenClock: true })
   engine(on, h)
   await start($)
   const r = (await $.tool.call({ tool: 'Edit', file_path: '/repo/src/a.ts', old_string: 'a', new_string: 'b' } as never)) as { text?: string; deny?: string }
@@ -319,7 +325,7 @@ test('a stale cached list matches nothing; a swarm_projects answer refreshes it'
 })
 
 test('/swarm2-local on allows local edits for the session, is audited, and shows in the pane; off blocks again', SLOW, async ($, on) => {
-  const h = host()
+  const h = host({ frozenClock: true })
   engine(on, h)
   await start($)
   expect(await outcome($, { tool: 'Bash', command: 'git commit -m x' })).toBe('blocked')
@@ -344,7 +350,7 @@ test('/swarm2-local on allows local edits for the session, is audited, and shows
 })
 
 test('SWARM2_LOCAL_EDITS=1 in the environment turns the guard off for the session and is audited', SLOW, async ($, on) => {
-  const h = host({ env: '1' })
+  const h = host({ env: '1', frozenClock: true })
   engine(on, h)
   await start($)
   expect(await outcome($, { tool: 'Bash', command: 'git commit -m x' })).toBe('ran')
@@ -488,13 +494,16 @@ for (const [answer, expected] of [['gitlab.example.org', 'ran'], ['fail', 'block
 }
 
 test('ssh -G lookups run concurrently', SLOW, async ($, on) => {
-  // two 150 ms lookups finish in well under 300 ms
-  const h = host({ remotes: { '/repo': twoAliases }, sshDelayMs: 150 })
+  // both lookups start before either answers: sequential lookups would never start the second while the first is held
+  const gate: (() => void)[] = []
+  const h = host({ remotes: { '/repo': twoAliases }, sshGate: gate, frozenClock: true })
   engine(on, h)
   await start($)
-  const t0 = Date.now()
-  await outcome($, { tool: 'Edit', file_path: '/repo/src/a.ts', old_string: 'a', new_string: 'b' })
-  expect(Date.now() - t0).toBeLessThan(280)
+  const done = outcome($, { tool: 'Edit', file_path: '/repo/src/a.ts', old_string: 'a', new_string: 'b' })
+  for (let i = 0; i < 1000 && gate.length < 2; i++) await new Promise<void>(r => realTimer.setTimeout(r, 0))
+  expect(gate.length).toBe(2)
+  for (const release of gate) release()
+  await done
   expect(sshCalls(h)).toBe(2)
 })
 

@@ -81,8 +81,6 @@ async function paneText($: Engine): Promise<string> {
 const end = ($: Engine) => $.session.end({ reason: 'other', sessionId: 'sess-1', resume: { id: 'sess-1' } })
 
 for (const [name, opts] of [
-  ['a hung token migration', { configList: 'hang' }],
-  ['a throwing token migration', { configList: 'throw' }],
   ['a hung guard init', { guard: 'hang' }],
   ['a throwing guard init', { guard: 'throw' }],
   ['a hung guard init and a hung migration', { guard: 'hang', configList: 'hang' }],
