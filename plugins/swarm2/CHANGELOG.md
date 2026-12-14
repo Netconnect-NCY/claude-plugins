@@ -1,7 +1,8 @@
 # Changelog
 
-## 0.6.358
+## 0.6.359
 
+- Adds the AI working contract (exact-path plan format, acceptance per area, supervision loop, recovery playbook by failure code) as `docs/AI-WORKING-CONTRACT.md`; the packaged skill picks it up once the canonical `skills/working-with-swarm2/` tree carries it.
 - The plugin's tests also run under plain `bun test plugins/swarm2/tests`: a Bun preload stands in for `claude-code/testing` and checks each engine test against one `claude plugin test` run.
 - Versions and the changelog are assembled at publication: each change adds a `changes/<slug>.md` fragment, and the
   publisher stamps the next version (latest published or source, patch + 1) and the folded changelog into the staged package.
@@ -9,6 +10,7 @@
 - Tests only: the classic.Stop capture tests use explicit fake clocks instead of a real 1.5 s timer and a wall-clock bound, so they no longer fail on loaded CI machines. No behaviour change.
 - The control feed carries each project's delivery modes (conflict mode, per PR or train batch and wait, CI source) and a queue row's blocking conflict mode, and the plugin has a helper that formats them; the pane does not display them yet, and older servers omit the fields.
 - Skill guidance: claim narrow paths (never `src/**`/`test/**`/`migrations/**`; a waiting run keeps its reservation), steer with `changes_scope: false` unless adding paths, merge only with `evidence.ok` and `base_contained`, plans ship one PR at the end, and hotfixes go as an urgent direct run. Sign-in wording now covers GitHub for external organisations.
+- The working-with-swarm2 plan-lint step names every lint rule that can fire: `plugin_acceptance`, `duplicate_migration` and `stale_migration` as well as the existing glob, acceptance and block-count rules.
 - The Swarm2 pane now shows the merge sub-steps of a run while it is merging.
 - The pane shows Antigravity usage as attempts (24 h and 7 d), never a percent or remaining quota, for unmeasured accounts and next to the cooldown of cooling accounts.
 - The pane's settings footer shows each repo's train batch/wait and CI source.
