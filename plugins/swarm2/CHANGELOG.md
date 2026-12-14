@@ -1,6 +1,6 @@
 # Changelog
 
-## 0.6.357
+## 0.6.358
 
 - The plugin's tests also run under plain `bun test plugins/swarm2/tests`: a Bun preload stands in for `claude-code/testing` and checks each engine test against one `claude plugin test` run.
 - Versions and the changelog are assembled at publication: each change adds a `changes/<slug>.md` fragment, and the
@@ -16,6 +16,7 @@
 - The pane has a full mode that shows every section whole; "▾ show all" switches to it and "▴ fit to pane" back.
 - The pane ends with a folded dim `? legend` line; press it to see what each colour and symbol means (at most 8 lines).
 - The pane's DELIVERY heading shows the control feed's live merge counts (today, last 24 h, latest merge), dropping the latest merge and then the 24 h count when the pane is too narrow.
+- The pane's delivery lines now show the revision a prod deploy observed: "observed 1a2b3c4 · exact" or "· contained" for an earlier merge a later deploy contains, and "health: ok", instead of "observed unavailable" and "health: no record".
 - The pane DELIVERY history shows one line per change (by PR, or merge SHA without a PR): its most decisive deployment, with superseded or duplicate rows folded into a "+N replaced" suffix.
 - Pane: a plans section lists the plans and tasks that wait for you first, then those planning, then those running (control feed `tasks`); the status line shows the planning count (`K planning`).
 - Tests: a regression test pins the pane footer's plugin version and "(latest vY)" notice.

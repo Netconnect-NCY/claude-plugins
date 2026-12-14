@@ -3,7 +3,7 @@
 import type { ProjectRow, Run } from '../../../types'
 import { autopilotRowLabel } from '../../autopilot'
 import { ciLine, delivering } from '../../ci'
-import { inFlight, lifecycleLine, releaseLines } from '../../lifecycle'
+import { inFlight, lifecycleLine, parseRelease, releaseLines } from '../../lifecycle'
 import { routingLine } from '../../routing'
 import { isDefaultSetting, parseSettings, settingLine } from '../../settings'
 import { trainLines } from '../../train-lines'
@@ -33,6 +33,12 @@ export function lifecycleBlock(r: Run, indent: string, now: number, skipNext = f
 export function releaseBlock(r: Run, now: number): Line[] {
   const l = releaseLines(r, now)
   if (!l) return []
+  const rel = parseRelease((r.deploy as { release?: unknown } | undefined)?.release)
+  if (rel?.observed_revision && (rel.observation === 'exact' || rel.observation === 'contained')) {
+    // "observed 1a2b3c4 · exact" / "· contained" (a later observed revision that contains the merge), then "health: ok"
+    l.release = l.release.replace(/ · observed [0-9a-f]{7} [^·]*[^\s·]/, ` · observed ${rel.observed_revision.slice(0, 7)} · ${rel.observation}`)
+  }
+  l.health = l.health.replace('health: healthy', 'health: ok')
   return [
     { spans: [span(`  ${l.release}`, { color: l.color as Tone | undefined })] },
     ...(l.health ? [{ spans: [span(`    ${l.health}${l.url ? ` · ${l.url}` : ''}`, { dim: true })] }]
