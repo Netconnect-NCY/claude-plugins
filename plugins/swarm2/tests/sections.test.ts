@@ -14,7 +14,7 @@ import { ship } from '../hooks/pane/sections/ship'
 import { NOW, account, attention, deployment, feedOf, inputOf, iso, project, run, texts } from './support/pane-fixtures'
 
 const last = (lines: readonly { spans: { text: string }[] }[]) => lines.at(-1)!.spans.map(s => s.text).join('')
-const MORE = /^\s*\+\d+ more/
+const MORE = /^\s*(partial )?\+\d+ more/
 
 const topBlocker = {
   id: 'b1', kind: 'pr_blocked', repo: 'acme/app', reason: 'CI red on main', since: iso(3600), age_seconds: 3600, responsible_role: 'owner',
@@ -110,7 +110,7 @@ test('queue: each repo its heading and entries; a short budget cuts entries and 
   const d = inputOf(feedOf({ queue: { repos: [repo('acme/a', 4), repo('acme/b', 4), repo('acme/c', 4)], more_repos: 1 } }))
   const natural = texts(queue(d))
   expect(natural.filter(l => / queue$/.test(l))).toHaveLength(3)
-  expect(natural.at(-1)).toBe('+1 more repo')
+  expect(natural.at(-1)).toBe('partial +1 more repo')
   const cut = queue(d, 8)
   expect(cut.map(l => rowsOf(l, 80)).reduce((a, b) => a + b, 0)).toBeLessThanOrEqual(8)
   expect(texts(cut).some(l => MORE.test(l))).toBe(true)

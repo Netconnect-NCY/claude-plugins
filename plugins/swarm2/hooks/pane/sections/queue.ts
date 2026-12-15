@@ -6,6 +6,9 @@ import { heading, span, within, type Line } from '../line'
 import type { PaneInput } from '../input'
 import { ago, clock, riskText, short } from '../text'
 
+/** The mark of a queue that is cut: the repo's own entries past the shown ones, or the repos past the shown ones. */
+const partialBadge = span('partial', { bold: true, color: STATES.waiting.tone })
+
 /** One queue entry: position, status, who, title, requested routing, age; then what it waits for, dim. */
 export function queueLines(q: QueueEntry, now = Date.now()): Line[] {
   const s = queueStatus(q)
@@ -39,7 +42,8 @@ export function queue(d: PaneInput, rows = Infinity): Line[] {
   for (const r of repos) {
     // a repo's own share: what it needs, or what is left less the headings of the repos after it that still want room
     if (left < 3) break
-    const head = heading(`${r.repo} queue`, r.more > 0 ? `+${r.more} more` : undefined)
+    const head = heading(`${r.repo} queue`)
+    if (r.more > 0) head.spans.push(span(' '), partialBadge, span(` +${r.more} more`, { dim: true }))
     const entries = r.entries.map(q => queueLines(q, d.now))
     const need = 1 + entries.reduce((n, e) => n + e.length, 0)
     const share = shown === repos.length - 1 || need <= left ? left : Math.max(3, Math.floor(left / (repos.length - shown)))
@@ -48,6 +52,8 @@ export function queue(d: PaneInput, rows = Infinity): Line[] {
     shown++
   }
   const hidden = repos.length - shown + more_repos
-  if (hidden > 0) out.push({ spans: [span(`+${hidden} more repo${hidden === 1 ? '' : 's'}`, { dim: true })] })
+  const leftOut = `+${hidden} more repo${hidden === 1 ? '' : 's'}`
+  if (more_repos > 0) out.push({ spans: [partialBadge, span(` ${leftOut}`)], dim: true })
+  else if (hidden > 0) out.push({ spans: [span(leftOut, { dim: true })] })
   return out
 }

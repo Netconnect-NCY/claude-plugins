@@ -1,6 +1,6 @@
 # Changelog
 
-## 0.6.360
+## 0.6.361
 
 - Adds the AI working contract (exact-path plan format, acceptance per area, supervision loop, recovery playbook by failure code) as `docs/AI-WORKING-CONTRACT.md`; the packaged skill picks it up once the canonical `skills/working-with-swarm2/` tree carries it.
 - The plugin's tests also run under plain `bun test plugins/swarm2/tests`: a Bun preload stands in for `claude-code/testing` and checks each engine test against one `claude plugin test` run.
@@ -26,6 +26,7 @@
 - The pane is laid out against its row budget: a header roll-up with a stale marker, NEEDS YOU never cut, sections cut with "+N more", and a pinned footer with each active repo's conflict mode, autopilot, auto-merge, merge mode and plan_only, the update time, plugin version and the legend (documented in the README; `NO_COLOR` is honoured).
 - The Swarm2 pane settles every finished deploy (superseded, outcome unknown, skipped) with a mark instead of the running spinner: a superseded row reads "superseded by" or "already live via" the newer deploy, and older rows of a change collapse once its newer deploy is live.
 - `swarm_plan_resume` takes `widening.blocks`: widen only the named blocks (their paths are merged with yours) instead of giving every resumed and pending block the union, which could reserve most of the repository.
+- The pane's Queue section marks a cut queue with a `partial` badge beside the leftover count (`+N more` per repo, `+N more repos` when repos are left out).
 - When the inner `claude plugin test` run fails or reports no verdict, the Bun shim's error now includes its exit code and a redacted stderr tail.
 - Stabilize the capture Stop hook tests by controlling the transcript-read clock in every classic.Stop test.
 - Guard tests no longer depend on wall-clock timing: the ssh lookup concurrency test uses a latch, and session tests run on a frozen host clock.
