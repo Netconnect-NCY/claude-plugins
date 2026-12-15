@@ -29,10 +29,11 @@ function planOf(t: PlanTask): { t: PlanTask; rank: number; word: string } | null
   return null
 }
 
-/** One plan: its status in words, then its title, dim. */
+/** One plan: its status in words, the urgent mark when it has one, then its title, dim. */
 export function planLine(t: PlanTask, word: string): Line {
   const title = queueTitle(t.title)
-  return line(span('  '), span(word), span(title ? ` · “${title}”` : '', { dim: true }))
+  const urgent = t.priority === 'urgent' ? span(' · ⚡ urgent', { bold: true }) : null
+  return line(span('  '), span(word), ...(urgent ? [urgent] : []), span(title ? ` · “${title}”` : '', { dim: true }))
 }
 
 /** The plans of the feed, human-blocked first; more than six collapse to one count line; a short budget keeps what fits with "+N more". */
