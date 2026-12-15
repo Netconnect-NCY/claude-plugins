@@ -1,6 +1,6 @@
 # Changelog
 
-## 0.6.363
+## 0.6.364
 
 - Adds the AI working contract (exact-path plan format, acceptance per area, supervision loop, recovery playbook by failure code) as `docs/AI-WORKING-CONTRACT.md`; the packaged skill picks it up once the canonical `skills/working-with-swarm2/` tree carries it.
 - The plugin's tests also run under plain `bun test plugins/swarm2/tests`: a Bun preload stands in for `claude-code/testing` and checks each engine test against one `claude plugin test` run.
@@ -26,6 +26,7 @@
 - Tests: a regression test pins the pane footer's plugin version and "(latest vY)" notice.
 - The pane is laid out against its row budget: a header roll-up with a stale marker, NEEDS YOU never cut, sections cut with "+N more", and a pinned footer with each active repo's conflict mode, autopilot, auto-merge, merge mode and plan_only, the update time, plugin version and the legend (documented in the README; `NO_COLOR` is honoured).
 - The Swarm2 pane settles every finished deploy (superseded, outcome unknown, skipped) with a mark instead of the running spinner: a superseded row reads "superseded by" or "already live via" the newer deploy, and older rows of a change collapse once its newer deploy is live.
+- The pane shows a Supervisor line with the Delivery Supervisor mode, last tick and decisions.
 - `swarm_plan_resume` takes `widening.blocks`: widen only the named blocks (their paths are merged with yours) instead of giving every resumed and pending block the union, which could reserve most of the repository.
 - The pane's Queue section marks a cut queue with a `partial` badge beside the leftover count (`+N more` per repo, `+N more repos` when repos are left out).
 - The plugin report carries `skill_version`, the version of the loaded working-with-swarm2 skill. plugin-report.ts reads the bundled SKILL.md lazily, once, and sends the `version` its frontmatter declares, else the plugin version (the skill is released with the plugin). The key is omitted when the skill file cannot be read or the value is not a plain x.y.z.

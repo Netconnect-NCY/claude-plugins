@@ -8,6 +8,7 @@ import { heading, span, within, type Entry, type Line } from '../line'
 import { SHOWN_MESSAGES, type PaneInput } from '../input'
 import { duration, stagesText } from '../speed'
 import { clock, money, short, tokens } from '../text'
+import { supervisorLine } from './supervisor'
 
 /** Other people's runs, one line each. */
 export function others(d: PaneInput, rows = Infinity): Line[] {
@@ -75,11 +76,18 @@ export function capacity(d: PaneInput, rows = Infinity): Line[] {
   const c = d.feed.capacity
   // the server's cost label is the footnote; an older server sends none, so the footnote is left out
   const costNote = costFootnote(c?.today_total?.cost_label ?? d.feed.runs.find(r => r.cost_label)?.cost_label)
-  if (!c) return costNote ? [{ spans: [span(`Costs: ${costNote}.`, { dim: true })], wrap: true }] : []
-  const entries: Entry[] = []
   const wrapped = (text: string, o: { color?: typeof STATES.done.tone; dim?: boolean } = {}): Line[] => [{ spans: [span(text, o)], wrap: true }]
+  const costs: Entry | null = costNote ? { lines: wrapped(`Costs: ${costNote}.`, { dim: true }), rank: 2 } : null
+  const supervisor = supervisorLine(d)
+  if (!c) {
+    // no capacity block: the supervisor line still shows under the heading
+    if (!supervisor) return costs ? costs.lines : []
+    return [heading('CAPACITY & COST'), ...within([supervisor, ...(costs ? [costs] : [])], rows - 1, d.cols)]
+  }
+  const entries: Entry[] = []
   entries.push({ lines: wrapped(`org ${c.org_active}/${c.org_limit} running${c.queued ? ` · ${c.queued} queued` : ''}${c.pods !== null ? ` · ${c.pods} pods` : ''}`
     + `${ciQueueText(c.ci_queue) ? ` · ${ciQueueText(c.ci_queue)}` : ''}`) })
+  if (supervisor) entries.push(supervisor)
   const deploys = deploySummaryText(c.deploys)
   if (deploys) entries.push({ lines: wrapped(deploys, { color: (c.deploys?.awaiting_approval ?? 0) > 0 ? STATES.waiting.tone : undefined }) })
   const today = todayCostText(c.today_total)
@@ -89,6 +97,6 @@ export function capacity(d: PaneInput, rows = Infinity): Line[] {
       + `${c.models.length ? ` · ${c.models.map(m => `${m.model} ${tokens(m.tokens)} tok`).join(' · ')}` : ''}`, { dim: true }), rank: 1 })
   }
   entries.push({ lines: wrapped(baselineText(c.per_deliverable), { dim: true }), rank: 2 })
-  if (costNote) entries.push({ lines: wrapped(`Costs: ${costNote}.`, { dim: true }), rank: 2 })
+  if (costs) entries.push(costs)
   return [heading('CAPACITY & COST'), ...within(entries, rows - 1, d.cols)]
 }
