@@ -35,6 +35,41 @@ export const flat = (l: Line): string => {
 }
 export const blank = (): Line => ({ spans: [{ text: ' ' }] })
 
+/** The client name of a task or run row is cut to this many characters. */
+const CLIENT_NAME_MAX = 32
+
+// Credential-shaped or address-bearing names are dropped whole, as the server drops them: a partial secret is still a secret.
+const CLIENT_UNSAFE: RegExp[] = [
+  /\b(?:gh[pousr]_|github_pat_|sk-|xox[abprs]-|AKIA)[A-Za-z0-9_-]{8,}/,
+  /\b(?:bearer|basic)\s+[A-Za-z0-9._~+/=-]{8,}/i,
+  /(?:password|passwd|secret|token|api[_-]?key|authorization|cookie)\s*[:=]/i,
+  /(?<!\d)(?:\d{1,3}\.){3}\d{1,3}(?!\d)/,
+  /\b[0-9a-f]{0,4}(?::[0-9a-f]{0,4}){2,}/i,
+  /[A-Za-z0-9+/_=]{32,}/,
+  /:\/\/[^\s/?#@]+@/,
+]
+
+const unsafe = (s: string): boolean => CLIENT_UNSAFE.some(p => p.test(s))
+
+/** The client of a task or run row as one short line, `name (label)`, such as `claude-code (declared)`. Only the name and the label
+ * are shown, never the version or the other fields. Null when the client is missing or nothing usable is left: the row then renders
+ * nothing extra. Never throws, so a bad client cannot block the row. */
+export function clientText(client: unknown): string | null {
+  try {
+    if (typeof client !== 'object' || client === null) return null
+    const { name, label } = client as { name?: unknown; label?: unknown }
+    if (typeof name !== 'string') return null
+    // A control character can split a credential prefix (`sk\u0007-...`), so the raw name and the name without controls are both checked
+    if (unsafe(name) || unsafe(name.replace(/\p{Cc}/gu, ''))) return null
+    const clean = name.replace(/\p{Cc}/gu, ' ').trim()
+    if (clean === '' || unsafe(clean)) return null
+    const short = [...clean].slice(0, CLIENT_NAME_MAX).join('').trimEnd()
+    return label === 'declared' || label === 'verified' ? `${short} (${label})` : short
+  } catch {
+    return null
+  }
+}
+
 /** A section heading: bold cyan, with a dim remark. */
 export const heading = (title: string, extra?: string): Line =>
   ({ spans: [{ text: title }, ...(extra ? [{ text: ` ${extra}`, dim: true }] : [])], bold: true, color: 'cyan' })

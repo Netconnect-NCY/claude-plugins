@@ -3,8 +3,8 @@ import type { EngineInterface } from 'claude-code'
 
 import { configureConnection, resetConnection } from '../hooks/connection'
 import {
-  flushPluginReports, PLUGIN_REPORT_PATH, REPORT_INTERVAL_MS, REPORT_RETRY_MS, REPORT_TIMEOUT_MS, reportBody, reportDue, reportPluginState,
-  resetPluginReports, setPluginVersion,
+  flushPluginReports, loadedSkillVersion, parseSkillVersion, PLUGIN_REPORT_PATH, REPORT_INTERVAL_MS, REPORT_RETRY_MS, REPORT_TIMEOUT_MS, reportBody, reportDue,
+  reportPluginState, resetPluginReports, setPluginVersion,
 } from '../hooks/plugin-report'
 
 // ---- pure ----
@@ -15,6 +15,25 @@ test('the report body follows the protocol; a session id outside [\\w-]{1,100} i
   for (const bad of ['', 'a b', 'x'.repeat(101), 'ünïcode', 'a/b']) expect('session' in reportBody('0.5.1', 'on', bad)).toBe(false)
   expect(reportBody('0.5.1', 'on', 'x'.repeat(100)).session?.length).toBe(100)
   expect(PLUGIN_REPORT_PATH).toBe('/me/plugin/report')
+})
+
+test('the body carries the loaded skill version only when it is a plain x.y.z; otherwise the key is left out', () => {
+  expect(reportBody('0.5.1', 'on', null, '1.2.0')).toEqual({ client: 'claude-code', plugin_version: '0.5.1', guard: 'on', skill_version: '1.2.0' })
+  expect(reportBody('0.5.1', 'on', 'sess-1', '1.2.0')).toEqual({ client: 'claude-code', plugin_version: '0.5.1', guard: 'on', session: 'sess-1', skill_version: '1.2.0' })
+  for (const bad of [null, '', '1.2', 'v1.2.0', '1.2.0-beta', '1.2.0\n', 'x'.repeat(40)]) expect('skill_version' in reportBody('0.5.1', 'on', null, bad)).toBe(false)
+  expect('skill_version' in reportBody('0.5.1', 'on', null)).toBe(false)
+})
+
+test('the skill version is read from the frontmatter version key; no frontmatter, no key or a bad value gives null and never throws', () => {
+  expect(parseSkillVersion('---\nname: working-with-swarm2\nversion: 1.2.0\n---\n\n# Working with Swarm2\n')).toBe('1.2.0')
+  expect(parseSkillVersion('---\nname: working-with-swarm2\nversion: "2.0.1"\n---\n')).toBe('2.0.1')
+  expect(parseSkillVersion('---\nname: working-with-swarm2\ndescription: no version here\n---\n')).toBeNull()
+  expect(parseSkillVersion('# Working with Swarm2\n\nversion: 9.9.9\n')).toBeNull()
+  expect(parseSkillVersion('---\nversion: latest\n---\n')).toBeNull()
+  expect(parseSkillVersion('')).toBeNull()
+  const hostiles: unknown[] = [null, undefined, 42, {}, ['version: 1.0.0']]
+  for (const hostile of hostiles) expect(() => parseSkillVersion(hostile as string)).not.toThrow()
+  expect(parseSkillVersion(hostiles[2] as string)).toBeNull()
 })
 
 test('a report is due first, on a guard change, after the interval, sooner after a failure, never while one is in flight', () => {
@@ -34,13 +53,23 @@ test('a report is due first, on a guard change, after the interval, sooner after
 
 // ---- against a fake fetch (the module as this test file imports it, with a hand-made $) ----
 
-type Fake = { posts: { url: string; auth?: string; body: unknown }[]; status: number; mode?: 'throw' | 'hang'; token?: string | null; clockThrows?: boolean }
+type Fake = { posts: { url: string; auth?: string; body: unknown }[]; status: number; mode?: 'throw' | 'hang'; token?: string | null; clockThrows?: boolean; files?: Record<string, string> }
+
+const PLUGIN_ROOT = '/plugin'
 
 // the report timeout is a $.clock.after on the host; here it runs on the test environment's own timer
 const timers = globalThis as unknown as { setTimeout: (f: () => void, ms: number) => unknown; clearTimeout: (id: unknown) => void }
 
 function fake(f: Fake): EngineInterface {
   const $ = {
+    plugin: { root: PLUGIN_ROOT },
+    fs: {
+      read: async (path: string) => {
+        const text = f.files?.[path]
+        if (text === undefined) throw new Error(`ENOENT: ${path}`)
+        return text
+      },
+    },
     clock: {
       after: (ms: number, fn: () => void) => {
         if (f.clockThrows) throw new Error('no timer')
@@ -62,11 +91,18 @@ function fake(f: Fake): EngineInterface {
   return $ as unknown as EngineInterface
 }
 
-function setup(now: () => number, options: { baseUrl?: string; statusToken?: string } = { baseUrl: 'https://swarm2.example/' }) {
+const NO_SKILL = `${PLUGIN_ROOT}/no-such-skill/SKILL.md`
+const DECLARED = '/skill/declared/SKILL.md'
+const UNDECLARED = '/skill/undeclared/SKILL.md'
+const DECLARED_TEXT = '---\nname: working-with-swarm2\nversion: 1.2.0\n---\n'
+const UNDECLARED_TEXT = '---\nname: working-with-swarm2\n---\n'
+
+// the skill file defaults to a missing one, so reports carry no skill_version unless a test points at a skill
+function setup(now: () => number, options: { baseUrl?: string; statusToken?: string } = { baseUrl: 'https://swarm2.example/' }, skill: string = NO_SKILL) {
   resetConnection()
   configureConnection(options)
   setPluginVersion('0.5.1')
-  resetPluginReports(now)
+  resetPluginReports(now, skill)
 }
 
 test('one POST with the token and body; repeated calls inside the window send nothing; a guard change sends at once', async () => {
@@ -158,4 +194,45 @@ test('a host clock that cannot start the report timeout never leaves the report 
   expect(f.posts.length).toBe(1)
   await reportPluginState($, false) // a guard change after the retry is sent at once
   expect(f.posts.map(p => (p.body as { guard: string }).guard)).toEqual(['on', 'off'])
+})
+
+test('parseSkillVersion tolerates a BOM and keeps a value on the same line as the key', () => {
+  expect(parseSkillVersion('\uFEFF---\nversion: 1.2.0\n---\n')).toBe('1.2.0')
+  expect(parseSkillVersion('---\r\nversion: 1.2.0\r\n---\r\n')).toBe('1.2.0')
+  expect(parseSkillVersion('---\nversion:\n1.2.0\n---\n')).toBeNull()
+})
+
+test('the loaded skill version is the one its frontmatter declares, else the plugin version, else unknown; the file is read once', async () => {
+  const files = { [DECLARED]: DECLARED_TEXT, [UNDECLARED]: '---\nname: working-with-swarm2\ndescription: no version here\n---\n' }
+  const $ = fake({ posts: [], status: 202, files })
+  try {
+    resetPluginReports(undefined, DECLARED)
+    expect(await loadedSkillVersion($, '0.5.1')).toBe('1.2.0')
+    files[DECLARED] = '---\nversion: 9.9.9\n---\n'
+    expect(await loadedSkillVersion($, '0.5.1')).toBe('1.2.0') // cached
+    resetPluginReports(undefined, UNDECLARED)
+    expect(await loadedSkillVersion($, '0.5.1')).toBe('0.5.1')
+    resetPluginReports(undefined, NO_SKILL)
+    expect(await loadedSkillVersion($, '0.5.1')).toBeNull()
+  } finally {
+    resetPluginReports()
+  }
+})
+
+test('the report sends the loaded skill version (declared, else the plugin version) and leaves the key out when the skill is not found', async () => {
+  const files = { [DECLARED]: DECLARED_TEXT, [UNDECLARED]: UNDECLARED_TEXT }
+  try {
+    const sent = async (skill: string) => {
+      const f: Fake = { posts: [], status: 202, files }
+      setup(() => 5_000_000, undefined, skill)
+      await reportPluginState(fake(f), true)
+      return f.posts.map(p => p.body)
+    }
+    const base = { client: 'claude-code', plugin_version: '0.5.1', guard: 'on', session: 'sess-9' }
+    expect(await sent(DECLARED)).toEqual([{ ...base, skill_version: '1.2.0' }])
+    expect(await sent(UNDECLARED)).toEqual([{ ...base, skill_version: '0.5.1' }])
+    expect(await sent(NO_SKILL)).toEqual([base])
+  } finally {
+    resetPluginReports()
+  }
 })

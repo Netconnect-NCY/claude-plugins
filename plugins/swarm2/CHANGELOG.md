@@ -1,6 +1,6 @@
 # Changelog
 
-## 0.6.362
+## 0.6.363
 
 - Adds the AI working contract (exact-path plan format, acceptance per area, supervision loop, recovery playbook by failure code) as `docs/AI-WORKING-CONTRACT.md`; the packaged skill picks it up once the canonical `skills/working-with-swarm2/` tree carries it.
 - The plugin's tests also run under plain `bun test plugins/swarm2/tests`: a Bun preload stands in for `claude-code/testing` and checks each engine test against one `claude plugin test` run.
@@ -14,6 +14,7 @@
 - The working-with-swarm2 plan-lint step names every lint rule that can fire: `plugin_acceptance`, `duplicate_migration` and `stale_migration` as well as the existing glob, acceptance and block-count rules.
 - The Swarm2 pane now shows the merge sub-steps of a run while it is merging.
 - The pane shows Antigravity usage as attempts (24 h and 7 d), never a percent or remaining quota, for unmeasured accounts and next to the cooldown of cooling accounts.
+- The pane has a sanitised `name (label)` line for the client of a task or run (the version and other fields are never shown); rows show it once the feed carries the client.
 - The pane's settings footer shows each repo's train batch/wait and CI source.
 - The pane now opens in full mode by default and remembers the chosen mode; `/swarm2 full` or `/swarm2 compact` switches it.
 - The pane has a full mode that shows every section whole; "▾ show all" switches to it and "▴ fit to pane" back.
@@ -27,6 +28,7 @@
 - The Swarm2 pane settles every finished deploy (superseded, outcome unknown, skipped) with a mark instead of the running spinner: a superseded row reads "superseded by" or "already live via" the newer deploy, and older rows of a change collapse once its newer deploy is live.
 - `swarm_plan_resume` takes `widening.blocks`: widen only the named blocks (their paths are merged with yours) instead of giving every resumed and pending block the union, which could reserve most of the repository.
 - The pane's Queue section marks a cut queue with a `partial` badge beside the leftover count (`+N more` per repo, `+N more repos` when repos are left out).
+- The plugin report carries `skill_version`, the version of the loaded working-with-swarm2 skill. plugin-report.ts reads the bundled SKILL.md lazily, once, and sends the `version` its frontmatter declares, else the plugin version (the skill is released with the plugin). The key is omitted when the skill file cannot be read or the value is not a plain x.y.z.
 - When the inner `claude plugin test` run fails or reports no verdict, the Bun shim's error now includes its exit code and a redacted stderr tail.
 - Stabilize the capture Stop hook tests by controlling the transcript-read clock in every classic.Stop test.
 - Guard tests no longer depend on wall-clock timing: the ssh lookup concurrency test uses a latch, and session tests run on a frozen host clock.
