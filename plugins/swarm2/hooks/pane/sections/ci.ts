@@ -11,7 +11,7 @@ export function ci(d: PaneInput, rows = Infinity): Line[] {
   const head: Line = { spans: [span(` · ${ciHeaderText(ov)}`, { dim: true })],
     button: { toggle: { kind: 'ci' }, at: 0, label: [span(`${d.ciFolded ? '▸' : '▾'} CI`, { bold: true, color: 'cyan' })] } }
   const github: Line = { spans: [span(ciGithubText(ov, d.now), { color: ov.github.queued > 0 ? STATES.queued.tone : undefined, dim: ov.github.queued + ov.github.running === 0 })] }
-  const resources = ciResourcesText(ov)
+  const resources = ciResourcesText(ov, d.ciPressure)
   const tail: Line[] = resources ? [{ spans: [span(resources, { dim: true })] }] : []
   if (d.ciFolded) return [head, github, ...tail]
 

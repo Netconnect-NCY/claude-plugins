@@ -182,7 +182,8 @@ export function ciJobResourcesText(r: CiJobResources | null): string | null {
   const podPeak = r.peak_pod_memory_bytes ?? r.max_pod_memory_bytes
   if (podPeak !== null && r.pods) parts.push(`peak pod ${gib(podPeak)}`)
   if (r.cpu_seconds !== null) {
-    const pct = r.cpu_seconds > 0 && r.throttled_seconds !== null ? ` (${Math.round((r.throttled_seconds / r.cpu_seconds) * 1000) / 10}% throttled)` : ''
+    const share = r.cpu_seconds > 0 && r.throttled_seconds !== null ? Math.round((r.throttled_seconds / r.cpu_seconds) * 1000) / 10 : null
+    const pct = share === null ? '' : ` (${r.throttled_seconds === 0 ? 'throttled (own limit)' : `${share}% throttled`})`
     parts.push(`${r.reported_shards} shard${r.reported_shards === 1 ? '' : 's'} used ${Math.round(r.cpu_seconds)} CPU-s${pct}`)
   }
   return parts.length ? parts.join(' · ') : null
@@ -238,12 +239,25 @@ const sum = (a: CiPodTotals, b: CiPodTotals): CiPodTotals => ({
 })
 const WHY: Record<string, string> = { forbidden: 'no RBAC access', unavailable: 'not available', error: 'read failed' }
 
+/** The cluster's node CPU pressure: usage / allocatable over the nodes with live metrics (the server's cluster.cpu_pressure). */
+export interface ClusterCpuPressure { max: number; avg: number; nodes: number }
 /**
- * "Resources · Swarm2 pods: 46.2 CPU · 61 GiB (limits 212 CPU · 200 GiB) · cluster 208 CPU · 920 GiB · CI throttling 0.4%". A platform
- * administrator sees Swarm2's pods and the cluster, an organisation owner/admin the organisation's pods; others only the live-usage note.
- * null when the server samples no pods and there is no throttling figure.
+ * Read from the raw ci_overview, apart from parseCiOverview (which keeps the typed shape): a value an older build stored is not trusted.
+ * null when the server sends none (no node metrics, or an older server) or it is malformed.
  */
-export function ciResourcesText(ov: CiOverview): string | null {
+export function clusterCpuPressure(value: unknown): ClusterCpuPressure | null {
+  const p = record(record(record(record(value)?.resources)?.cluster)?.cpu_pressure)
+  const max = amount(p?.max), avg = amount(p?.avg), nodes = count(p?.nodes)
+  return max !== null && avg !== null && nodes !== null ? { max, avg, nodes } : null
+}
+const percent = (ratio: number) => `${Math.round(ratio * 100)}%`
+
+/**
+ * "Resources · Swarm2 pods: 46.2 CPU · 61 GiB (limits 212 CPU · 200 GiB) · cluster 208 CPU · 920 GiB · node CPU pressure 91% max · 62% avg
+ * · CI throttling 0.4%". A platform administrator sees Swarm2's pods and the cluster, an organisation owner/admin the organisation's pods;
+ * others only the live-usage note. null when the server samples no pods and there is no throttling figure.
+ */
+export function ciResourcesText(ov: CiOverview, pressure: ClusterCpuPressure | null = null): string | null {
   const r = ov.resources
   const throttling = ov.verifier.last_24h.cpu.throttled_pct
   const parts: string[] = []
@@ -251,6 +265,7 @@ export function ciResourcesText(ov: CiOverview): string | null {
   else if (r?.org) parts.push(`org CI/run pods: ${usageText(sum(r.org.run_pods, r.org.shard_pods))}`)
   if (r?.cluster) parts.push(r.cluster.status === 'ok' && r.cluster.cpu_cores !== null && r.cluster.memory_bytes !== null
     ? `cluster ${cpu(r.cluster.cpu_cores)} · ${gib(r.cluster.memory_bytes)}` : `cluster ${WHY[r.cluster.status] ?? 'not available'}`)
+  if (pressure) parts.push(`node CPU pressure ${percent(pressure.max)} max · ${percent(pressure.avg)} avg`)
   if (r && r.live_usage !== 'ok') parts.push(`live usage ${WHY[r.live_usage] ?? 'not available'}`)
   if (throttling !== null) parts.push(`CI throttling ${throttling}%`)
   return parts.length ? `Resources · ${parts.join(' · ')}` : null

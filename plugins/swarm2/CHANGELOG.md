@@ -1,12 +1,13 @@
 # Changelog
 
-## 0.6.365
+## 0.6.366
 
 - Adds the AI working contract (exact-path plan format, acceptance per area, supervision loop, recovery playbook by failure code) as `docs/AI-WORKING-CONTRACT.md`; the packaged skill picks it up once the canonical `skills/working-with-swarm2/` tree carries it.
 - The plugin's tests also run under plain `bun test plugins/swarm2/tests`: a Bun preload stands in for `claude-code/testing` and checks each engine test against one `claude plugin test` run.
 - Versions and the changelog are assembled at publication: each change adds a `changes/<slug>.md` fragment, and the
   publisher stamps the next version (latest published or source, patch + 1) and the folded changelog into the staged package.
 - The CI status line shows the state of a project's GitHub Actions run (queued, running n/m jobs, rate limited) and drops the run once its pull request is merged or closed.
+- The pane shows `waiting: cluster CPU pressure` for a queued run held by the cluster's node CPU pressure, and the CI resources line adds the node CPU pressure (max and average); both are omitted when the metrics are missing, and "(0% throttled)" now reads "(throttled (own limit))".
 - Tests only: the classic.Stop capture tests use explicit fake clocks instead of a real 1.5 s timer and a wall-clock bound, so they no longer fail on loaded CI machines. No behaviour change.
 - The control feed carries each project's delivery modes (conflict mode, per PR or train batch and wait, CI source) and a queue row's blocking conflict mode, and the plugin has a helper that formats them; the pane does not display them yet, and older servers omit the fields.
 - Approval requests that use elicitation apply only on an explicit Yes; timeout, decline or unsupported clients leave the request pending, and each elicitation ID is single-use, bound to its session and user.

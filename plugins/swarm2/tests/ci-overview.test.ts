@@ -1,6 +1,6 @@
 import { expect, test } from 'claude-code/testing'
 
-import { ciGithubJobText, ciGithubText, ciHeaderText, ciJobResourcesText, ciJobText, ciResourcesText, ciStatsText, cpu, gib, parseCiOverview } from '../hooks/ci-overview'
+import { ciGithubJobText, ciGithubText, ciHeaderText, ciJobResourcesText, ciJobText, ciResourcesText, ciStatsText, clusterCpuPressure, cpu, gib, parseCiOverview } from '../hooks/ci-overview'
 
 const NOW = Date.parse('2026-11-29T12:00:00.000Z')
 const ago = (s: number) => new Date(NOW - s * 1000).toISOString()
@@ -78,6 +78,23 @@ test('an older server, a malformed value or a malformed job: nothing, or the res
   const bad = parseCiOverview(overview({ verifier: { ...overview().verifier, jobs: [{ ...running, shards_done: 20 }] } }))!
   expect(ciJobText(bad.verifier.jobs[0]!, bad, NOW)).toBe('swarm2-mcp #561 a1b2c3d  starting shards  1m40s (slowest 1m32s)')
   expect(ciStatsText({ ...stats, runs: 0 })).toBe('24h: no finished verifier runs')
+})
+
+test('no throttling reads as the pod\'s own limit; node CPU pressure is one segment of the resources line, absent without it', () => {
+  const ov = parseCiOverview(overview())!
+  expect(ciJobResourcesText({ ...running.resources, throttled_seconds: 0 })).toContain('12 shards used 1000 CPU-s (throttled (own limit))')
+  expect(ciJobResourcesText({ ...running.resources, throttled_seconds: 0.5 })).toContain('(0.1% throttled)')
+  expect(ciJobResourcesText({ ...running.resources, throttled_seconds: 0.0001 })).toContain('(0% throttled)')
+  const raw = overview({ resources: { ...overview().resources, cluster: { status: 'ok', cpu_cores: 208, memory_bytes: 920 * GiB, nodes: 3,
+    cpu_pressure: { max: 0.914, avg: 0.62, nodes: 3 } } } })
+  expect(clusterCpuPressure(raw)).toEqual({ max: 0.914, avg: 0.62, nodes: 3 })
+  expect(ciResourcesText(ov, clusterCpuPressure(raw))).toBe('Resources · Swarm2 pods: 46.2 CPU · 61 GiB (limits 212 CPU · 200 GiB) · cluster 208 CPU · 920 GiB · node CPU pressure 91% max · 62% avg · CI throttling 0.4%')
+  // Fail open: an older server, missing or malformed pressure reads as none, and the line is unchanged.
+  expect(clusterCpuPressure(overview())).toBeNull()
+  expect(clusterCpuPressure(overview({ resources: { ...overview().resources, cluster: { ...overview().resources.cluster, cpu_pressure: null } } }))).toBeNull()
+  expect(clusterCpuPressure(overview({ resources: { ...overview().resources, cluster: { ...overview().resources.cluster, cpu_pressure: { max: 'hot', avg: 0.4, nodes: 2 } } } }))).toBeNull()
+  expect(clusterCpuPressure(undefined)).toBeNull()
+  expect(ciResourcesText(parseCiOverview(overview({ resources: null }))!, clusterCpuPressure(overview({ resources: null })))).toBe('Resources · CI throttling 0.4%')
 })
 
 test('units: CPU with one decimal, memory in GiB or MiB', () => {

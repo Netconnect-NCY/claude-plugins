@@ -3,7 +3,7 @@ import type { Account, CiOverview, Feed, PlanTask, Queue, Run } from '../../type
 import type { TopBlocker } from '../top-blocker'
 import type { ControlSpeed } from '../../types'
 import { delivering } from '../ci'
-import { parseCiOverview } from '../ci-overview'
+import { clusterCpuPressure, parseCiOverview, type ClusterCpuPressure } from '../ci-overview'
 import { deliverySection, type DeliverySection } from '../delivery'
 import { inFlight } from '../lifecycle'
 import { parseQueue } from '../queue'
@@ -52,6 +52,8 @@ export interface PaneInput {
   tasks: PlanTask[]
   speed: ControlSpeed | null
   ciOv: CiOverview | null
+  /** The cluster's node CPU pressure (platform administrators; null without it, or from an older server). */
+  ciPressure: ClusterCpuPressure | null
   delivery: DeliverySection | null
   /** the control feed's merged-PR counters; absent on an older server */
   live?: LiveCounts
@@ -107,6 +109,7 @@ export function preparePane(f: Feed, c: PaneContext): PaneInput {
     tasks: f.tasks ?? [],
     speed: parseSpeed(f.speed),
     ciOv: f.source === 'control' ? parseCiOverview(f.ci_overview) : null,
+    ciPressure: f.source === 'control' ? clusterCpuPressure(f.ci_overview) : null,
     delivery: f.deployments.length > 0 ? deliverySection(f.deployments, c.now) : null,
     // not in the Feed type yet: read off the raw feed, validated here
     live: parseLive((f as Feed & { live?: unknown }).live),
