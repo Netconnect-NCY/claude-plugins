@@ -108,3 +108,30 @@ export function queueTitle(title: string | null): string | null {
 export function queueRouting(e: Pick<QueueEntry, 'provider' | 'model' | 'effort'>): string | null {
   return [e.provider, e.model, e.effort].filter(Boolean).join(' / ') || null
 }
+
+/** The plan facts of a feed task (`tasks`): all optional, an older server omits them; malformed ones are left out. */
+export type PlanFacts = { queue_position?: number; project_share?: number; lane?: 'normal' | 'urgent'; pr_published?: boolean; conflicting?: boolean }
+
+export function planFacts(value: unknown): PlanFacts {
+  const v = record(value)
+  if (!v) return {}
+  return {
+    ...(count(v.queue_position) ? { queue_position: count(v.queue_position) } : {}),
+    ...(count(v.project_share) ? { project_share: count(v.project_share) } : {}),
+    ...(v.lane === 'normal' || v.lane === 'urgent' ? { lane: v.lane } : {}),
+    ...(typeof v.pr_published === 'boolean' ? { pr_published: v.pr_published } : {}),
+    ...(typeof v.conflicting === 'boolean' ? { conflicting: v.conflicting } : {}),
+  }
+}
+
+/** "#2 in queue · share 3 · ⚡ urgent · PR published · conflicts": the facts a plan line shows; null when there are none. */
+export function planFactsText(f: PlanFacts): string | null {
+  const parts = [
+    f.queue_position ? `#${f.queue_position} in queue` : null,
+    f.project_share ? `share ${f.project_share}` : null,
+    f.lane === 'urgent' ? '⚡ urgent' : null,
+    f.pr_published ? 'PR published' : null,
+    f.conflicting ? 'conflicts' : null,
+  ].filter(Boolean)
+  return parts.length ? parts.join(' · ') : null
+}
