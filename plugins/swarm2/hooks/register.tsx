@@ -30,6 +30,7 @@ import { parseSpeed } from './pane/speed'
 import { planningPart } from './plans-status'
 import { moving } from './delivery'
 import { parseDeploy, parseLifecycle } from './lifecycle'
+import { statusLineText } from './deploying'
 import { settingsStatusParts } from './settings'
 import { paint } from './pane/legend'
 import { preparePane } from './pane/input'
@@ -39,13 +40,13 @@ import type { Line, Span, Toggle } from './pane/line'
 import { isActive, short, windowLabel } from './pane/text'
 import type { Attention, Deployment, Feed, Message, Run, WaitingForPaths } from '../types'
 import {
-  accountKey, accountToastFor, attentionToasts, visibleAttention, outdatedLatest, deploymentKey, deploymentPhase, deploymentToastFor, messageToasts, runKey,
+  accountKey, accountToastFor, attentionToasts, visibleAttention, outdatedLatest, deploymentKey, deploymentPhase, deploymentToastFor, deployStartToastFor, messageToasts, runKey,
   TERMINAL, toastFor, attentionRepo, attentionToastText, DEFAULT_TOAST_MS, runToastStatus, severityOf, styleToast, toastDurations,
   type Severity,
 } from './toasts'
 
 /** Keep equal to .claude-plugin/plugin.json `version` (a test checks it); shown in the pane's footer. */
-export const PLUGIN_VERSION = '0.6.367'
+export const PLUGIN_VERSION = '0.6.368'
 
 /** PROD for the production host; custom servers show their configured host. */
 export function environmentLabel(base: string): { name: string; host: string } {
@@ -249,13 +250,16 @@ function toastChanges($: EngineInterface, f: Feed, messagesKnown: boolean): void
     seenRuns.set(r.run_id, runKey(r))
   }
   for (const d of f.deployments) {
-    const toast = deploymentToastFor(loaded ? (seenDeployments.get(d.deployment_id) ?? null) : undefined, d)
+    const prev = loaded ? (seenDeployments.get(d.deployment_id) ?? null) : undefined
+    const toast = deploymentToastFor(prev, d)
     if (toast) {
       const severity = d.source === 'external'
         ? severityOf('observation', d.status === 'cancelled' ? 'cancelled' : d.outcome ?? d.status)
         : severityOf('deploy', deploymentPhase(d))
       showToast($, severity, toast, d.repo)
     }
+    const started = deployStartToastFor(prev, d)
+    if (started) showToast($, severityOf('deploy', deploymentPhase(d)), started, d.repo)
     seenDeployments.set(d.deployment_id, deploymentKey(d))
   }
   if (messagesKnown) {
@@ -287,7 +291,7 @@ function toastChanges($: EngineInterface, f: Feed, messagesKnown: boolean): void
 function statusLine(f: Feed, env = '', local = false): string | undefined {
   const waiting = f.runs.filter(r => r.status === 'waiting_quota').length
   const active = f.runs.filter(r => isActive(r) && r.status !== 'waiting_quota').length + f.others.reduce((n, o) => n + o.active_runs, 0)
-  const deploying = f.deployments.filter(moving).length
+  const deploying = statusLineText(f.deployments, Date.now())
   const tight = f.accounts
     .flatMap(a => a.windows.map(w => ({ a, w })))
     .filter(x => x.w.used_pct !== null)
@@ -297,7 +301,7 @@ function statusLine(f: Feed, env = '', local = false): string | undefined {
   if (waiting) parts.push(`${waiting} waiting for quota`)
   const planning = planningPart(f.tasks)
   if (planning) parts.push(planning)
-  if (deploying) parts.push(`${deploying} deploying`)
+  if (deploying) parts.push(deploying)
   if (f.attention.length) parts.push(`${f.attention.length} need you`)
   if (tight && active) parts.push(`${tight.a.provider} ${windowLabel(tight.w)} ${Math.round(tight.w.used_pct ?? 0)}%`)
   if (local) parts.push('local edits ON')

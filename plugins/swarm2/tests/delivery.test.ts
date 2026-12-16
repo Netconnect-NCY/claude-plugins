@@ -182,3 +182,18 @@ test('one line per change: two different PRs give two lines', () => {
     started_at: at(0, 48), finished_at: at(0, 50) })], NOW)
   expect(s.rows.map(r => r.mark)).toEqual(['✗', '✓'])
 })
+
+test('two or more changes left only superseded or already live collapse into one dim "N superseded" line', () => {
+  const sup = (pr: number, reason: string | null = null) => dep({ status: 'superseded', phase: 'done', pr_number: pr, merge_sha: String(pr).repeat(10),
+    started_at: at(0, 30), finished_at: at(0, 30), reason })
+  const s = deliverySection([live(), sup(901), sup(902, ALREADY), sup(903)], NOW)
+  expect(s.rows.map(r => r.mark)).toEqual(['✓', '↷'])
+  expect(s.rows[1]).toEqual({ mark: '↷', color: undefined, dim: true, text: '3 superseded' })
+  // a single superseded change keeps its own row
+  const single = deliverySection([live(), sup(901)], NOW)
+  expect(single.rows).toHaveLength(2)
+  expect(single.rows[1]!.text).toStartWith('00:30 #901')
+  // none: no collapsed line, the other rows unchanged
+  const none = deliverySection([live()], NOW)
+  expect(none.rows).toEqual([deliveryRow(live(), NOW, false, [live()])])
+})

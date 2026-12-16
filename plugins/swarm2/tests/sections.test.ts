@@ -2,9 +2,11 @@ import { expect, test } from 'claude-code/testing'
 import type { PlanTask } from '../types'
 import { footer, settingsFooterLine } from '../hooks/pane/footer'
 import { header, rollUp } from '../hooks/pane/header'
+import { layoutPane } from '../hooks/pane/layout'
 import { flat, rowsOf } from '../hooks/pane/line'
 import { accounts } from '../hooks/pane/sections/accounts'
 import { ci } from '../hooks/pane/sections/ci'
+import { deployingPinned } from '../hooks/pane/sections/deploying'
 import { capacity, messages, others, speed } from '../hooks/pane/sections/more'
 import { needsYou } from '../hooks/pane/sections/needs-you'
 import { plans } from '../hooks/pane/sections/plans'
@@ -202,6 +204,31 @@ test('ship: summary and one row per change, the rest as +N more counting those t
   expect(last(cut)).toMatch(MORE)
   expect(texts(cut)[0]).toMatch(/^DELIVERY/)
   expect(ship(inputOf(feedOf()))).toEqual([])
+})
+
+const moving = (n: number, over: Record<string, unknown> = {}) =>
+  deployment(n, { status: 'deploying', phase: 'deploying', finished_at: null, started_at: iso(180), repo: 'acme/app', ...over })
+
+test('deploying now: moving deploys and recent finished ones are pinned, capped to two of each with +N more', () => {
+  expect(deployingPinned(inputOf(feedOf()))).toEqual([])
+  expect(deployingPinned(inputOf(feedOf({ deployments: [deployment(1, { finished_at: iso(601) })] })))).toEqual([])
+  const one = deployingPinned(inputOf(feedOf({ deployments: [moving(1)] })))
+  expect(texts(one)).toEqual(['DEPLOYING NOW', 'app #1 → prod rolling out 3m'])
+  const many = texts(deployingPinned(inputOf(feedOf({ deployments: [moving(1), moving(2), moving(3)] }))))
+  expect(many).toEqual(['DEPLOYING NOW', 'app #1 → prod rolling out 3m', 'app #2 → prod rolling out 3m', '+1 more'])
+  const finished = texts(deployingPinned(inputOf(feedOf({ deployments: [1, 2, 3].map(n => deployment(n, { finished_at: iso(60) })) }))))
+  expect(finished).toEqual(['RECENTLY DEPLOYED', 'app #1 → prod ok 1m ago', 'app #2 → prod ok 1m ago', '+1 more'])
+  const failed = deployingPinned(inputOf(feedOf({ deployments: [deployment(5, { status: 'failed', phase: 'failed', finished_at: iso(120) })] })))
+  expect(failed[1]!.spans[0]!.color).toBe('red')
+})
+
+test('deploying now: the pinned lines stay above NEEDS YOU and are not cut by a short pane', () => {
+  const d = inputOf(feedOf({ deployments: [moving(1)], attention: Array.from({ length: 12 }, (_, i) => attention(i + 1)) }), { rows: 8 })
+  const lines = texts(layoutPane(d))
+  expect(lines.indexOf('DEPLOYING NOW')).toBeGreaterThan(-1)
+  expect(lines.indexOf('DEPLOYING NOW')).toBeLessThan(lines.indexOf('NEEDS YOU'))
+  expect(lines).toContain('app #1 → prod rolling out 3m')
+  expect(lines.filter(l => l.startsWith('! acme/app change'))).toHaveLength(12)
 })
 
 test('the smaller sections are cut with +N more and draw nothing without data', () => {

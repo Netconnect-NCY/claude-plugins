@@ -100,6 +100,16 @@ export function deploymentToastFor(prevKey: string | null | undefined, deploymen
   return `Swarm2 deploy ${deployment.repo} → ${deployment.target} ${what}${deployment.reason ? `: ${oneLine(deployment.reason, 160)}` : ''}`
 }
 
+/**
+ * The start of a deploy: a deployment seen before in another phase that now reaches rolling out, once. prevKey as for
+ * deploymentToastFor; a deployment first seen already rolling out (null, or undefined while loading) never toasts, since its
+ * start was not seen. Observed deploys never start here.
+ */
+export function deployStartToastFor(prevKey: string | null | undefined, deployment: Deployment): string | null {
+  if (!prevKey || deployment.source === 'external' || deploymentPhase(deployment) !== 'deploying') return null
+  return (JSON.parse(prevKey) as DeploymentSnapshot).phase === 'deploying' ? null : `Swarm2 deploy ${deployment.repo} → ${deployment.target} started`
+}
+
 export const MAX_MESSAGE_TOASTS = 3
 const MAX_SEEN_MESSAGES = 1000
 

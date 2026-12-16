@@ -225,13 +225,23 @@ export function deliverySection(deployments: readonly Deployment[], now: number,
   const one = repos.size === 1 && sorted.some(enriched)
   const changes = byChange([...deployments].sort((a, b) =>
     (time(b.finished_at ?? b.started_at ?? b.updated_at) ?? 0) - (time(a.finished_at ?? a.started_at ?? a.updated_at) ?? 0)))
+  const rows: DeliveryRow[] = []
+  const passed: Deployment[][] = []
+  for (const g of changes) {
+    const lead = decisive(g)
+    if (lead.status === 'superseded') { passed.push(g); continue }
+    const row = deliveryRow(lead, now, !one, deployments), rest = g.length - 1
+    rows.push(rest > 0 ? { ...row, text: `${row.text} · +${rest} replaced` } : row)
+  }
+  // Two or more changes that only ever got superseded (or were already live) fold into one dim line; a single one keeps its row.
+  if (passed.length === 1) {
+    const g = passed[0]!, row = deliveryRow(decisive(g), now, !one, deployments), rest = g.length - 1
+    rows.push(rest > 0 ? { ...row, text: `${row.text} · +${rest} replaced` } : row)
+  } else if (passed.length > 1) rows.push({ mark: '↷', color: undefined, dim: true, text: `${passed.length} superseded` })
   return {
     summary: deliverySummary(sorted, now),
     header: one ? sorted[0]!.repo : null,
-    rows: changes.slice(0, max).map(g => {
-      const lead = decisive(g), row = deliveryRow(lead, now, !one, deployments), rest = g.length - 1
-      return rest > 0 ? { ...row, text: `${row.text} · +${rest} replaced` } : row
-    }),
-    more: Math.max(0, changes.length - max),
+    rows: rows.slice(0, max),
+    more: Math.max(0, rows.length - max),
   }
 }

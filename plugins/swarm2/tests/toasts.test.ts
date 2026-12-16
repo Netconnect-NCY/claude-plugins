@@ -2,8 +2,8 @@ import { describe, expect, test } from 'claude-code/testing'
 
 import type { Account, Deployment, Message, Run } from '../types'
 import {
-  accountKey, accountToastFor, attentionToasts, deploymentKey, deploymentToastFor, MAX_MESSAGE_TOASTS, messageToasts, oneLine, runKey,
-  TERMINAL, toastFor,
+  accountKey, accountToastFor, attentionToasts, deployStartToastFor, deploymentKey, deploymentToastFor, MAX_MESSAGE_TOASTS, messageToasts, oneLine,
+  runKey, severityOf, styleToast, TERMINAL, toastDurations, toastFor,
 } from '../hooks/toasts'
 
 const pending: Run = {
@@ -88,6 +88,37 @@ describe('deployment toasts', () => {
     }
     expect(deploymentToastFor(deploymentKey(deploying), { ...deploying, status: 'succeeded', phase: null }))
       .toBe('Swarm2 deploy acme/app → dev deployed')
+  })
+})
+
+describe('deploy start toasts', () => {
+  const queued: Deployment = { ...deploying, status: 'queued', phase: 'queued' }
+
+  test('the first load never toasts; a deploy seen in another phase that reaches rolling out toasts once', () => {
+    expect(deployStartToastFor(undefined, deploying)).toBeNull()
+    expect(deployStartToastFor(deploymentKey(queued), deploying)).toBe('Swarm2 deploy acme/app → dev started')
+    expect(deployStartToastFor(deploymentKey(deploying), deploying)).toBeNull()
+  })
+
+  test('a deployment first seen already rolling out does not toast: its start was not seen', () => {
+    expect(deployStartToastFor(null, deploying)).toBeNull()
+  })
+
+  test('other phases and observed deploys do not start-toast', () => {
+    for (const phase of ['queued', 'awaiting_approval', 'building', 'verifying', 'done', 'failed']) {
+      expect(deployStartToastFor(null, { ...deploying, phase })).toBeNull()
+    }
+    expect(deployStartToastFor(null, { ...deploying, source: 'external' })).toBeNull()
+  })
+
+  test('the start toast is info, the finish toasts keep their own severity and follow the duration settings', () => {
+    const durations = toastDurations([{ key: 'toast_ok_ms', value: '15000' }, { key: 'toast_problem_ms', value: 45_000 }])
+    const start = styleToast(severityOf('deploy', 'deploying'), 'Swarm2 deploy acme/app → dev started', 'acme/app', durations)
+    expect(start).toEqual({ text: '🔵 app deploy acme/app → dev started', timeoutMs: 8_000 })
+    const done = styleToast(severityOf('deploy', 'done'), 'Swarm2 deploy acme/app → dev deployed', 'acme/app', durations)
+    expect(done.timeoutMs).toBe(15_000)
+    const failed = styleToast(severityOf('deploy', 'failed'), 'Swarm2 deploy acme/app → dev failed (cancelled)', 'acme/app', durations)
+    expect(failed.timeoutMs).toBe(45_000)
   })
 })
 

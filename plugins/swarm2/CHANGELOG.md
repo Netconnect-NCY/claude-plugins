@@ -1,6 +1,6 @@
 # Changelog
 
-## 0.6.367
+## 0.6.368
 
 - Adds the AI working contract (exact-path plan format, acceptance per area, supervision loop, recovery playbook by failure code) as `docs/AI-WORKING-CONTRACT.md`; the packaged skill picks it up once the canonical `skills/working-with-swarm2/` tree carries it.
 - The plugin's tests also run under plain `bun test plugins/swarm2/tests`: a Bun preload stands in for `claude-code/testing` and checks each engine test against one `claude plugin test` run.
@@ -18,6 +18,7 @@
 - The pane shows Antigravity usage as attempts (24 h and 7 d), never a percent or remaining quota, for unmeasured accounts and next to the cooldown of cooling accounts.
 - The pane has a sanitised `name (label)` line for the client of a task or run (the version and other fields are never shown); rows show it once the feed carries the client.
 - The pane's settings footer shows each repo's train batch/wait and CI source.
+- The pane pins DEPLOYING NOW (deploys in progress and those that finished in the last ten minutes) at its top, the status line shows `deploying <repo> 3m` while a deploy is active, and a start toast announces when a deploy starts rolling out.
 - The pane now opens in full mode by default and remembers the chosen mode; `/swarm2 full` or `/swarm2 compact` switches it.
 - The pane has a full mode that shows every section whole; "▾ show all" switches to it and "▴ fit to pane" back.
 - The pane ends with a folded dim `? legend` line; press it to see what each colour and symbol means (at most 8 lines).

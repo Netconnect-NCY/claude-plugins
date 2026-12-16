@@ -1,5 +1,5 @@
-// The layout. In full mode every section is drawn whole, most important first, the footer last. The compact (budgeted) layout: the pane's body is `rows` rows tall. The header, NEEDS YOU and the pinned footer take what they need
-// (NEEDS YOU is never cut); the sections share the rest by priority, each cut with "+N more" when it gets less than it wants.
+// The layout. In full mode every section is drawn whole, most important first, the footer last. The compact (budgeted) layout: the pane's body is `rows` rows tall. The header, the pinned DEPLOYING NOW lines,
+// NEEDS YOU and the pinned footer take what they need (NEEDS YOU is never cut); the sections share the rest by priority, each cut with "+N more" when it gets less than it wants.
 import { footer } from './footer'
 import { header } from './header'
 import type { PaneInput } from './input'
@@ -7,6 +7,7 @@ import { blank, fitSpans, rowsOf, type Line } from './line'
 import { moreText } from './format'
 import { accounts } from './sections/accounts'
 import { ci } from './sections/ci'
+import { deployingPinned } from './sections/deploying'
 import { needsYou } from './sections/needs-you'
 import { capacity, messages, others, speed } from './sections/more'
 import { plans } from './sections/plans'
@@ -37,14 +38,15 @@ export const GAP_FROM_ROWS = 40
 
 const cost = (lines: readonly Line[], cols: number) => lines.reduce((n, l) => n + rowsOf(l, cols), 0)
 
-/** The pane's lines for the body: header, NEEDS YOU, the sections within the remaining budget, the footer. */
+/** The pane's lines for the body: header, the pinned deploys, NEEDS YOU, the sections within the remaining budget, the footer. */
 export function layoutPane(d: PaneInput): Line[] {
   const gap = d.rows >= GAP_FROM_ROWS ? 1 : 0
   const head = header(d)
+  const pinned = deployingPinned(d)
   const needs = needsYou(d)
   const foot = footer(d)
   if (d.mode === 'full') {
-    const body: Line[] = [...head, ...needs]
+    const body: Line[] = [...head, ...pinned, ...needs]
     for (const s of [...SECTIONS].sort((a, b) => a.priority - b.priority)) {
       const lines = s.build(d, Infinity)
       if (lines.length === 0) continue
@@ -57,7 +59,7 @@ export function layoutPane(d: PaneInput): Line[] {
   }
   const natural = SECTIONS.map(s => s.build(d, Infinity))
   const wanted = natural.map(lines => cost(lines, d.cols))
-  const fixed = cost(head, d.cols) + cost(needs, d.cols) + cost(foot, d.cols)
+  const fixed = cost(head, d.cols) + cost(pinned, d.cols) + cost(needs, d.cols) + cost(foot, d.cols)
   const total = fixed + wanted.reduce((n, w) => n + w, 0) + gap * natural.filter(l => l.length > 0).length
   const grants = wanted.slice()
   const omittedIds: string[] = []
@@ -79,7 +81,7 @@ export function layoutPane(d: PaneInput): Line[] {
       left -= add
     }
   }
-  const body: Line[] = [...head, ...needs]
+  const body: Line[] = [...head, ...pinned, ...needs]
   SECTIONS.forEach((s, i) => {
     if (grants[i]! === 0 && wanted[i]! > 0) return
     const lines = grants[i]! === wanted[i]! ? natural[i]! : s.build(d, grants[i]!)
