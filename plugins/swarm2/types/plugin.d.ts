@@ -356,8 +356,8 @@ export type PlanTask = {
   auto_start_at?: string | null
   steps_done?: number | null
   steps_total?: number | null
-  /** urgent only orders admission ahead of normal work; absent on older servers (treat as normal) */
-  priority?: 'normal' | 'urgent'
+  /** urgent only orders admission ahead of normal work; background runs behind normal work; absent on older servers (treat as normal) */
+  priority?: 'normal' | 'urgent' | 'background'
 }
 
 /** Seconds per stage; stages with count 0 are omitted. A single run's stage has count 1 and p50 = p90 = its seconds. */

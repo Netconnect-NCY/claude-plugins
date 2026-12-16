@@ -1,6 +1,6 @@
 # Changelog
 
-## 0.6.369
+## 0.6.370
 
 - Adds the AI working contract (exact-path plan format, acceptance per area, supervision loop, recovery playbook by failure code) as `docs/AI-WORKING-CONTRACT.md`; the packaged skill picks it up once the canonical `skills/working-with-swarm2/` tree carries it.
 - The plugin's tests also run under plain `bun test plugins/swarm2/tests`: a Bun preload stands in for `claude-code/testing` and checks each engine test against one `claude plugin test` run.
@@ -40,6 +40,7 @@
 - Guard tests no longer depend on wall-clock timing: the ssh lookup concurrency test uses a latch, and session tests run on a frozen host clock.
 - The token-migration start-up tests run in their own file with fake timers, so they are deterministic under load.
 - Tests only: the classic.Stop engine tests get a 60 s engine timeout, so a loaded CI machine no longer fails them on the default bound. No behaviour change.
+- The pane's plans section shows a `background` marker on a background task and the waiting reason of a plan or task, after its status.
 - The pane's plans section marks an urgent task with `⚡ urgent` after its status.
 - Toasts show their severity: a coloured symbol and the project's short name lead the text (🟢 ok 10 s, 🔵 info 8 s, 🟡 warning 20 s, 🔴 problem 30 s), classified by `severityOf(kind, status)` in `hooks/toasts.ts`. The ok, warning and problem durations are plugin settings (`toast_ok_ms`, `toast_warn_ms`, `toast_problem_ms`). Hovering holds a toast; clicking removes it.
 
