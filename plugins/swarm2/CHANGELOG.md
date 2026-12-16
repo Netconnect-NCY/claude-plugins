@@ -1,6 +1,6 @@
 # Changelog
 
-## 0.6.368
+## 0.6.369
 
 - Adds the AI working contract (exact-path plan format, acceptance per area, supervision loop, recovery playbook by failure code) as `docs/AI-WORKING-CONTRACT.md`; the packaged skill picks it up once the canonical `skills/working-with-swarm2/` tree carries it.
 - The plugin's tests also run under plain `bun test plugins/swarm2/tests`: a Bun preload stands in for `claude-code/testing` and checks each engine test against one `claude plugin test` run.
@@ -13,6 +13,7 @@
 - Approval requests that use elicitation apply only on an explicit Yes; timeout, decline or unsupported clients leave the request pending, and each elicitation ID is single-use, bound to its session and user.
 - Skill guidance: claim narrow paths (never `src/**`/`test/**`/`migrations/**`; a waiting run keeps its reservation), steer with `changes_scope: false` unless adding paths, merge only with `evidence.ok` and `base_contained`, plans ship one PR at the end, and hotfixes go as an urgent direct run. Sign-in wording now covers GitHub for external organisations.
 - `swarm_ci_run` can re-verify a head against a moved base by re-running only the affected tests (`incremental: "auto"`); the CI evidence records the mode (`incremental_mode`) and any `escalation_reason`, and full stays the default with any trigger escalating to the full suite.
+- Large projects get a measured size profile and tier (`small` or `large`), with automatic verifier defaults that never reduce verification, exceed org caps or override owner settings; documented in docs/TESTING.md and docs/TASK-ENGINE.md.
 - The working-with-swarm2 plan-lint step names every lint rule that can fire: `plugin_acceptance`, `duplicate_migration` and `stale_migration` as well as the existing glob, acceptance and block-count rules.
 - The Swarm2 pane now shows the merge sub-steps of a run while it is merging.
 - The pane shows Antigravity usage as attempts (24 h and 7 d), never a percent or remaining quota, for unmeasured accounts and next to the cooldown of cooling accounts.
