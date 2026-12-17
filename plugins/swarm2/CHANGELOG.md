@@ -1,6 +1,6 @@
 # Changelog
 
-## 0.6.375
+## 0.6.376
 
 - Adds the AI working contract (exact-path plan format, acceptance per area, supervision loop, recovery playbook by failure code) as `docs/AI-WORKING-CONTRACT.md`; the packaged skill picks it up once the canonical `skills/working-with-swarm2/` tree carries it.
 - Stage statistics include the backlog janitor's counts: open findings by kind, findings opened and resolved, and actions by outcome.
@@ -33,6 +33,7 @@
 - Pane: a plans section lists the plans and tasks that wait for you first, then those planning, then those running (control feed `tasks`); the status line shows the planning count (`K planning`).
 - Tests: a regression test pins the pane footer's plugin version and "(latest vY)" notice.
 - The pane is laid out against its row budget: a header roll-up with a stale marker, NEEDS YOU never cut, sections cut with "+N more", and a pinned footer with each active repo's conflict mode, autopilot, auto-merge, merge mode and plan_only, the update time, plugin version and the legend (documented in the README; `NO_COLOR` is honoured).
+- Pane: the plans section collapses more than six plans to one count line (`N plans · K planning · M waiting for you`) and cuts a short budget with `+N more`; a Cluster line shows the feed's nodes, pods and CPU requested, flagged `pods full, CPU idle` when a node is full on pods while its CPU is idle.
 - The Swarm2 pane settles every finished deploy (superseded, outcome unknown, skipped) with a mark instead of the running spinner: a superseded row reads "superseded by" or "already live via" the newer deploy, and older rows of a change collapse once its newer deploy is live.
 - The pane shows a Supervisor line with the Delivery Supervisor mode, last tick and decisions.
 - `swarm_plan_resume` takes `widening.blocks`: widen only the named blocks (their paths are merged with yours) instead of giving every resumed and pending block the union, which could reserve most of the repository.
