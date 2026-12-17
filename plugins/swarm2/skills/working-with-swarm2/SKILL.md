@@ -48,7 +48,7 @@ Read only the procedure needed now; follow its links when the workflow changes.
 | [Monitoring and recovery](references/monitoring-recovery.md) | Polling, diagnosing, steering, cancelling or continuing an accepted run. |
 | [Review and publication](references/review-publication.md) | Reading source/diffs, checking exact-head evidence, publishing PRs or inspecting merge state. |
 | [Credentials and client access](references/credentials-client-access.md) | Connecting clients, owner deployment approvals, resolving plan-only gates, browser credential intake, sharing/pool consent or provider routing. |
-| [Collaboration and memory](references/collaboration-memory.md) | Members, messages, standing instructions, trusted memory exports or golden-path onboarding. |
+| [Collaboration and memory](references/collaboration-memory.md) | Members, messages, standing instructions, collaboration sessions (soft leases and supervision), trusted memory exports or golden-path onboarding. |
 
 ## Essential constraints
 
