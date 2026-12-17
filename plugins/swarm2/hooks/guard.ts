@@ -865,3 +865,15 @@ export function appendAudit(log: unknown, entry: LocalAuditEntry): LocalAuditEnt
 export function envAllowsLocal(value: string | null | undefined): boolean {
   return /^(1|on|true|yes)$/i.test((value ?? '').trim())
 }
+
+export type CodingMode = 'default' | 'delegation_only'
+export const DELEGATION_BLOCK_MESSAGE =
+  'Local edits to this external repository are refused: this session runs with SWARM2_LOCAL_CODING_MODE=delegation_only. Record the work as a follow-up (swarm_checkpoint next_actions or swarm_task_submit) instead. An explicit, audited exception (/swarm2-local on) lifts this block'
+
+/** SWARM2_LOCAL_CODING_MODE: unset or `default` keeps the guard as it is; `delegation_only` opts in to the delegation policy.
+ * Any other value is null (invalid), and the hook falls back to `default`. */
+export function parseCodingMode(value: string | null | undefined): CodingMode | null {
+  const v = (value ?? '').trim().toLowerCase()
+  if (v === '' || v === 'default') return 'default'
+  return v === 'delegation_only' ? 'delegation_only' : null
+}

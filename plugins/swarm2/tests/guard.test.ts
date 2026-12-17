@@ -6,7 +6,7 @@ import {
   aliasCandidate, appendAudit, BLOCK_MESSAGE, bashWriteTargets, envAllowsLocal, freshProjects, MAX_AUDIT, normalizeRemote, normalizeRemoteWithHost, parseLocalCommand, remoteHost,
   parseRemotes, projectsFromResult, PROJECTS_TTL_MS, remotesMatch, toolWriteTargets,
 } from '../hooks/guard'
-import { PLAN_ONLY_BLOCK_MESSAGE, PLAN_ONLY_REFUSED_MESSAGE, PLAN_ONLY_UNKNOWN_BLOCK_MESSAGE, PLAN_ONLY_UNKNOWN_REFUSED_MESSAGE, PROJECTS_TTL_MS as TTL } from '../hooks/guard'
+import { DELEGATION_BLOCK_MESSAGE, parseCodingMode, PLAN_ONLY_BLOCK_MESSAGE, PLAN_ONLY_REFUSED_MESSAGE, PLAN_ONLY_UNKNOWN_BLOCK_MESSAGE, PLAN_ONLY_UNKNOWN_REFUSED_MESSAGE, PROJECTS_TTL_MS as TTL } from '../hooks/guard'
 import type { LocalAuditEntry } from '../hooks/guard'
 import { isLocalOn, resetGuardMemory, setGuardTiming, setGuardWarn, setLocal } from '../hooks/guard-hook'
 import { resetPluginReports } from '../hooks/plugin-report'
@@ -153,6 +153,8 @@ type Host = {
   ran: string[][]
   cwd: string
   env?: string
+  /** SWARM2_LOCAL_CODING_MODE in the environment at session start */
+  mode?: string
   /** git fails to start: detection must fail open */
   gitThrows?: boolean
   /** `git remote -v` exits with this non-zero code (e.g. 128: not a usable repository) */
@@ -245,7 +247,8 @@ function engine(on: On, h: Host) {
   })
   on('process.run', (_, e) => {
     h.ran.push([...e.argv])
-    if (e.argv[0] === 'sh') return { value: { exitCode: 0, stdout: `/home/u\n${h.env ?? ''}`, stderr: '', isStdoutTruncated: false, isStderrTruncated: false } }
+    // home, SWARM2_LOCAL_EDITS, NO_COLOR (unset here), SWARM2_LOCAL_CODING_MODE
+    if (e.argv[0] === 'sh') return { value: { exitCode: 0, stdout: `/home/u\n${h.env ?? ''}\n\n${h.mode ?? ''}`, stderr: '', isStdoutTruncated: false, isStderrTruncated: false } }
     if (e.argv[0] === 'ssh') {
       if (h.sshHang?.includes(e.argv[2] ?? '')) return new Promise(() => {}) as never
       const gate = h.sshGate
@@ -895,3 +898,90 @@ for (const reportStatus of [500, 400]) {
     expect(await outcome($, { tool: 'Bash', command: 'git commit -m x' })).toBe('ran')
   })
 }
+
+// ---- SWARM2_LOCAL_CODING_MODE=delegation_only (opt-in; the default mode is unchanged) ----
+
+// /other is a git checkout whose remote is not a Swarm2 project: an external repository
+const external = { tool: 'Edit', file_path: '/other/src/a.ts', old_string: 'a', new_string: 'b' }
+const denyOf = async ($: Engine, input: Record<string, unknown>) => ((await $.tool.call(input as never)) as { deny?: string }).deny
+
+test('SWARM2_LOCAL_CODING_MODE validation: only default, delegation_only and the empty value are known', () => {
+  expect(parseCodingMode(undefined)).toBe('default')
+  expect(parseCodingMode('')).toBe('default')
+  expect(parseCodingMode('default')).toBe('default')
+  expect(parseCodingMode(' Delegation_Only ')).toBe('delegation_only')
+  expect(parseCodingMode('delegation-only')).toBeNull()
+  expect(parseCodingMode('delegation_only,default')).toBeNull()
+})
+
+test('default mode (unset): an edit to an external checkout still runs', async ($, on) => {
+  const h = host()
+  engine(on, h)
+  await start($)
+  expect(await outcome($, external)).toBe('ran')
+  expect(await outcome($, { tool: 'Bash', command: 'echo x > /other/src/b.ts' })).toBe('ran')
+})
+
+test('an unknown SWARM2_LOCAL_CODING_MODE falls back to the default mode and is logged', async ($, on) => {
+  const h = host({ mode: 'delegation-only', logs: [] })
+  engine(on, h)
+  await start($)
+  expect(await outcome($, external)).toBe('ran')
+  expect(h.logs!.some(l => l.text.includes('SWARM2_LOCAL_CODING_MODE is not a known mode'))).toBe(true)
+})
+
+test('delegation_only: an edit or a Bash write into an external checkout is refused with its own message', async ($, on) => {
+  const h = host({ mode: 'delegation_only' })
+  engine(on, h)
+  await start($)
+  expect(await denyOf($, external)).toBe(DELEGATION_BLOCK_MESSAGE)
+  expect(await denyOf($, { tool: 'Bash', command: 'echo x > /other/src/b.ts' })).toBe(DELEGATION_BLOCK_MESSAGE)
+  // a Swarm2 project's own checkout keeps its message, and a checkout that is not a git repository is not external
+  expect(await denyOf($, { tool: 'Edit', file_path: '/repo/src/a.ts', old_string: 'a', new_string: 'b' })).toBe(BLOCK_MESSAGE)
+  expect(await outcome($, { tool: 'Write', file_path: '/home/u/.claude/note.md', content: 'x' })).toBe('ran')
+})
+
+test('delegation_only: /swarm2-local on is the audited override for an external checkout, and off restores the refusal', async ($, on) => {
+  const h = host({ mode: 'delegation_only' })
+  engine(on, h)
+  await start($)
+  await command($, 'swarm2-local', 'on')
+  expect(await outcome($, external)).toBe('ran')
+  expect((h.store.get('localEditsAudit') as LocalAuditEntry[]).map(a => [a.source, a.value, a.action])).toEqual([['command', 'on', 'applied']])
+  await command($, 'swarm2-local', 'off')
+  expect(await denyOf($, external)).toBe(DELEGATION_BLOCK_MESSAGE)
+})
+
+test('delegation_only: a detection error still fails open for an external checkout', async ($, on) => {
+  const h = host({ mode: 'delegation_only', gitThrows: true })
+  engine(on, h)
+  await start($)
+  expect(await outcome($, external)).toBe('ran')
+})
+
+test('delegation_only: a fresh but empty project list makes every readable checkout external', async ($, on) => {
+  const h = host({ mode: 'delegation_only', store: new Map<string, unknown>([['guardProjects', { repos: [], at: Date.now() }]]) })
+  engine(on, h)
+  await start($)
+  expect(await denyOf($, external)).toBe(DELEGATION_BLOCK_MESSAGE)
+  expect(await denyOf($, { tool: 'Edit', file_path: '/repo/src/a.ts', old_string: 'a', new_string: 'b' })).toBe(DELEGATION_BLOCK_MESSAGE)
+})
+
+test('default mode: a fresh but empty project list reads no remotes and blocks nothing', async ($, on) => {
+  const h = host({ store: new Map<string, unknown>([['guardProjects', { repos: [], at: Date.now() }]]) })
+  engine(on, h)
+  await start($)
+  expect(await outcome($, external)).toBe('ran')
+  expect(h.ran.some(a => a[0] === 'git')).toBe(false)
+})
+
+test('delegation_only: the unmatched-remote warning does not claim local edits are allowed', async ($, on) => {
+  const h = host({ mode: 'delegation_only', logs: [] })
+  engine(on, h)
+  await start($)
+  expect(await denyOf($, external)).toBe(DELEGATION_BLOCK_MESSAGE)
+  const warnings = h.logs!.filter(l => l.text.startsWith('swarm2 guard: no Swarm2 project matches'))
+  expect(warnings.length).toBe(1)
+  expect(warnings[0]!.text).not.toContain('local edits are allowed')
+  expect(warnings[0]!.text).toContain('/swarm2-local on')
+})

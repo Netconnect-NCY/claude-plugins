@@ -30,6 +30,7 @@ swarm_task_submit({
 })
 ```
 
+- Delegation-only: when the project is delegation-only, submit the work here instead of editing locally. The Claude Code guard has an opt-in `SWARM2_LOCAL_CODING_MODE=delegation_only` that also refuses edits and Bash writes in an external git checkout (not a Swarm2 project) until the audited `/swarm2-local on` exception is on; the default mode is unchanged and an unknown value runs the default mode. A detection failure never grants permission.
 - Before using this example, confirm current authorization for the target repository and task, project membership with `swarm_projects` / `swarm_open_project`, and repository visibility with `swarm_github_check`. Visibility alone does not prove push or PR rights; an example is not approval.
 - Submit only work the user or approved plan authorizes; state that authorization in the goal.
 - Do not write a difficulty into the goal (`[difficulty: N]`, `Owner difficulty: N`): Swarm2 rates the change itself. By default (project setting `difficulty_hints: ignore`) such a hint is ignored and named in `routing.reasons`; it counts only where a project owner set `difficulty_hints: honor` (`swarm_settings_get` scope `project`).

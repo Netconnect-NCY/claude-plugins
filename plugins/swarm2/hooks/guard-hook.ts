@@ -5,10 +5,10 @@
 import type { EngineInterface, ToolCallResult } from 'claude-code'
 
 import {
-  aliasCandidates, appendAudit, BLOCK_MESSAGE, envAllowsLocal, GUARDED_TOOLS, freshMeta, freshProjects, isInside, normalizePath, normalizeRepos, normalizeRemoteWithHost, parentDir, parseRemotes, parseSshHostname,
+  aliasCandidates, appendAudit, BLOCK_MESSAGE, DELEGATION_BLOCK_MESSAGE, envAllowsLocal, GUARDED_TOOLS, freshMeta, freshProjects, isInside, normalizePath, normalizeRepos, normalizeRemoteWithHost, parentDir, parseCodingMode, parseRemotes, parseSshHostname,
   PLAN_ONLY_BLOCK_MESSAGE, PLAN_ONLY_UNKNOWN_BLOCK_MESSAGE, planOnlyRefuses, projectMeta, projectsFromResult, remotesMatch, toolWriteTargets,
 } from './guard'
-import type { LocalAuditEntry, ProjectMeta, ProjectsCache } from './guard'
+import type { CodingMode, LocalAuditEntry, ProjectMeta, ProjectsCache } from './guard'
 import { postToSwarm2 } from './connection'
 import { deadline } from './deadline'
 import type { Deadline } from './deadline'
@@ -27,13 +27,18 @@ const VERDICT_MS = 60_000
 // unknown: .swarm2/project.yaml is present but no fresh project list identifies the project (no list, a stale one, no
 // matching remote — a fork or a renamed repo —, or git failed) and the list does not rule plan_only out: the override is
 // refused and does not lift the guard there (plan_only unknown, fail closed)
-type Verdict = { registered: boolean; refuses: boolean; unknown: boolean; at: number }
+// external: the remotes were read against a fresh project list and none is a Swarm2 project (an external repository, for
+// delegation_only); a checkout the guard could not read is never external
+type Verdict = { registered: boolean; refuses: boolean; unknown: boolean; external: boolean; at: number }
 const verdicts = new Map<string, Verdict>()
 // the last list written to the store, so a poll every 5 s writes only on a change or once an hour
 let lastWritten: { key: string; at: number } | null = null
 const REWRITE_MS = 3_600_000
 let home: string | null = null
 let envOverride = false
+// SWARM2_LOCAL_CODING_MODE, read once at session start: `delegation_only` also refuses edits to checkouts that are not Swarm2
+// projects (external repositories) unless the override is on
+let codingMode: CodingMode = 'default'
 // `ssh -G` answers per host alias: the hostname, or null when it could not be resolved
 // (a failed lookup is remembered only for FAILED_LOOKUP_MS, a successful one for the session)
 const hostnames = new Map<string, { hostname: string | null; at: number }>()
@@ -59,6 +64,7 @@ export function resetGuardMemory(): void {
   lastWritten = null
   home = null
   envOverride = false
+  codingMode = 'default'
   hostnames.clear()
   lookups.clear()
   warn = null
@@ -163,6 +169,7 @@ async function checkoutVerdict($: EngineInterface, root: string): Promise<Verdic
   let registered = yaml
   let refuses = false
   let identified = false
+  let readable = false
   let projects: string[] | null = null
   let meta: Record<string, ProjectMeta> = {}
   try {
@@ -170,7 +177,8 @@ async function checkoutVerdict($: EngineInterface, root: string): Promise<Verdic
     projects = freshProjects(stored, Date.now())
     meta = freshMeta(stored, Date.now())
   } catch { /* none cached */ }
-  if (projects && projects.length) {
+  // an empty fresh list names no project, so in delegation_only every readable checkout is external: git is still read
+  if (projects && (projects.length || codingMode === 'delegation_only')) {
     try {
       const out = await $.process.run(['git', '-C', root, 'remote', '-v'], { timeoutMs: 3000 })
       if (out.exitCode === 0) {
@@ -190,8 +198,10 @@ async function checkoutVerdict($: EngineInterface, root: string): Promise<Verdic
         const remoteMatch = remotesMatch(repos, projects)
         refuses = matched.some(r => planOnlyRefuses(meta[r]))
         identified = remoteMatch
+        readable = true
         if (!registered && !remoteMatch && githubLike.length) {
-          const message = `swarm2 guard: no Swarm2 project matches this checkout's remotes (${[...new Set(githubLike)].join(', ')}); local edits are allowed`
+          const allowed = codingMode === 'delegation_only' ? 'delegation_only refuses local edits here unless /swarm2-local on' : 'local edits are allowed'
+          const message = `swarm2 guard: no Swarm2 project matches this checkout's remotes (${[...new Set(githubLike)].join(', ')}); ${allowed}`
           if (warn) warn(message)
           else { try { $.ui.log(message, { to: 'debug' }) } catch { /* no log */ } }
         }
@@ -204,7 +214,7 @@ async function checkoutVerdict($: EngineInterface, root: string): Promise<Verdic
   // A list entry without role/plan_only (learnt from swarm_projects alone, before the control feed) rules nothing out.
   const ruledOut = projects !== null && projects.every(r => meta[r] !== undefined) && !Object.values(meta).some(planOnlyRefuses)
   const unknown = yaml && !identified && !ruledOut
-  const verdict: Verdict = { registered: registered || refuses, refuses, unknown, at: clock() }
+  const verdict: Verdict = { registered: registered || refuses, refuses, unknown, external: readable && !registered && !refuses, at: clock() }
   verdicts.set(root, verdict)
   return verdict
 }
@@ -268,14 +278,21 @@ export async function setLocal(
  * environment, which is audited like the command. The same call reads NO_COLOR for the pane (pane/legend.ts). */
 export async function initGuard($: EngineInterface): Promise<void> {
   try {
-    const out = await $.process.run(['sh', '-c', 'printf "%s\\n%s\\n%s" "$HOME" "${SWARM2_LOCAL_EDITS:-}" "${NO_COLOR:-}"'], { timeoutMs: 3000 })
+    const out = await $.process.run(['sh', '-c', 'printf "%s\\n%s\\n%s\\n%s" "$HOME" "${SWARM2_LOCAL_EDITS:-}" "${NO_COLOR:-}" "${SWARM2_LOCAL_CODING_MODE:-}"'], { timeoutMs: 3000 })
     if (out.exitCode === 0) {
-      const [h, env, noColor] = out.stdout.split('\n')
+      const [h, env, noColor, mode] = out.stdout.split('\n')
       if (noColor !== undefined) setNoColor(noColor)
       home = h && h.startsWith('/') ? normalizePath(h) : null
       if (envAllowsLocal(env) && !envOverride) {
         // a plan_only project refuses the env override for non-owners; setLocal reports the refusal
         envOverride = (await setLocal($, 'on', 'env')) === 'applied'
+      }
+      const parsed = parseCodingMode(mode)
+      if (parsed) codingMode = parsed
+      else {
+        // an unknown mode never tightens or loosens the guard: it runs in the default mode, and says so
+        const message = 'swarm2 guard: SWARM2_LOCAL_CODING_MODE is not a known mode (default or delegation_only); the guard runs in the default mode'
+        try { if (warn) warn(message); else $.ui.log(message, { to: 'debug' }) } catch { /* no log */ }
       }
     }
   } catch { /* no process runner (a non-CLI surface): no ~ expansion, no env opt-out */ }
@@ -288,18 +305,19 @@ export function isEnvOverride(): boolean {
 
 /** planOnly: a target is in a plan_only project the viewer does not own; unknown: the override is on but a target is in a
  * .swarm2/project.yaml checkout whose plan_only cannot be ruled out. */
-export type Blocked = { paths: string[]; planOnly: boolean; unknown: boolean }
+export type Blocked = { paths: string[]; planOnly: boolean; unknown: boolean; delegated: boolean }
 
 /** The deny message for a non-empty Blocked. */
 export function blockedMessage(b: Blocked): string {
-  return b.planOnly ? PLAN_ONLY_BLOCK_MESSAGE : b.unknown ? PLAN_ONLY_UNKNOWN_BLOCK_MESSAGE : BLOCK_MESSAGE
+  return b.planOnly ? PLAN_ONLY_BLOCK_MESSAGE : b.unknown ? PLAN_ONLY_UNKNOWN_BLOCK_MESSAGE : b.delegated ? DELEGATION_BLOCK_MESSAGE : BLOCK_MESSAGE
 }
 
 /** The paths a call writes that land in a Swarm2 checkout; empty means let it run. The /swarm2-local override does not
  * apply to a plan_only project the viewer does not own (planOnly is then set), nor to a .swarm2/project.yaml checkout whose
- * plan_only is unknown (unknown is then set). */
+ * plan_only is unknown (unknown is then set). In SWARM2_LOCAL_CODING_MODE=delegation_only, a write into a git checkout that is
+ * not a Swarm2 project (an external repository) is refused too, unless the override is on (delegated is then set). */
 export async function blockedTargets($: EngineInterface, tool: string, input: Record<string, unknown>): Promise<Blocked> {
-  const none: Blocked = { paths: [], planOnly: false, unknown: false }
+  const none: Blocked = { paths: [], planOnly: false, unknown: false, delegated: false }
   if (!GUARDED_TOOLS.has(tool)) return none
   const cwd = await $.session.cwd()
   const targets = toolWriteTargets(tool, input, { cwd, home })
@@ -309,6 +327,7 @@ export async function blockedTargets($: EngineInterface, tool: string, input: Re
   const hits: string[] = []
   let planOnly = false
   let unknown = false
+  let delegated = false
   for (const t of targets) {
     const root = await checkoutRoot($, t)
     if (!root) continue
@@ -318,8 +337,9 @@ export async function blockedTargets($: EngineInterface, tool: string, input: Re
     if (v.refuses) { hits.push(t); planOnly = true } // an override never lifts plan_only
     else if (v.unknown && on) { hits.push(t); unknown = true } // nor a plan_only that cannot be ruled out
     else if (v.registered && !on) hits.push(t)
+    else if (codingMode === 'delegation_only' && !on && v.external) { hits.push(t); delegated = true } // an external repository
   }
-  return { paths: hits, planOnly, unknown }
+  return { paths: hits, planOnly, unknown, delegated }
 }
 
 /** The lower-cased owner/repo paths `git remote -v` names, without any ssh alias lookup (an alias counts by its path alone,
