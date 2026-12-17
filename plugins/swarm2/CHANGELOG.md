@@ -1,6 +1,6 @@
 # Changelog
 
-## 0.6.376
+## 0.6.377
 
 - Adds the AI working contract (exact-path plan format, acceptance per area, supervision loop, recovery playbook by failure code) as `docs/AI-WORKING-CONTRACT.md`; the packaged skill picks it up once the canonical `skills/working-with-swarm2/` tree carries it.
 - Stage statistics include the backlog janitor's counts: open findings by kind, findings opened and resolved, and actions by outcome.
@@ -48,6 +48,7 @@
 - The pane's plans section shows a `background` marker on a background task and the waiting reason of a plan or task, after its status.
 - The pane's plans section marks an urgent task with `⚡ urgent` after its status.
 - Toasts show their severity: a coloured symbol and the project's short name lead the text (🟢 ok 10 s, 🔵 info 8 s, 🟡 warning 20 s, 🔴 problem 30 s), classified by `severityOf(kind, status)` in `hooks/toasts.ts`. The ok, warning and problem durations are plugin settings (`toast_ok_ms`, `toast_warn_ms`, `toast_problem_ms`). Hovering holds a toast; clicking removes it.
+- Verified-in-production loop: runs and tasks expose the evaluated verify contract verdict (verified_live); owner-only settings, default off, with fix-forward and urgent-lane rollback only when production is affected.
 
 ## 0.6.4
 
