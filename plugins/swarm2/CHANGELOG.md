@@ -1,8 +1,9 @@
 # Changelog
 
-## 0.6.371
+## 0.6.372
 
 - Adds the AI working contract (exact-path plan format, acceptance per area, supervision loop, recovery playbook by failure code) as `docs/AI-WORKING-CONTRACT.md`; the packaged skill picks it up once the canonical `skills/working-with-swarm2/` tree carries it.
+- Stage statistics include the backlog janitor's counts: open findings by kind, findings opened and resolved, and actions by outcome.
 - The plugin's tests also run under plain `bun test plugins/swarm2/tests`: a Bun preload stands in for `claude-code/testing` and checks each engine test against one `claude plugin test` run.
 - Versions and the changelog are assembled at publication: each change adds a `changes/<slug>.md` fragment, and the
   publisher stamps the next version (latest published or source, patch + 1) and the folded changelog into the staged package.
