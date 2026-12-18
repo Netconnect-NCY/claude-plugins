@@ -1,6 +1,6 @@
 # Changelog
 
-## 0.6.378
+## 0.6.379
 
 - Adds the AI working contract (exact-path plan format, acceptance per area, supervision loop, recovery playbook by failure code) as `docs/AI-WORKING-CONTRACT.md`; the packaged skill picks it up once the canonical `skills/working-with-swarm2/` tree carries it.
 - Stage statistics include the backlog janitor's counts: open findings by kind, findings opened and resolved, and actions by outcome.
@@ -8,6 +8,7 @@
 - Versions and the changelog are assembled at publication: each change adds a `changes/<slug>.md` fragment, and the
   publisher stamps the next version (latest published or source, patch + 1) and the folded changelog into the staged package.
 - The CI status line shows the state of a project's GitHub Actions run (queued, running n/m jobs, rate limited) and drops the run once its pull request is merged or closed.
+- Client session coordination: the working-with-swarm2 skill now says a client attaching to a project reads the other live sessions and their plans/claims in the attach result, warns the user about overlaps, and never acts on another live session's plan or next action unless the user explicitly asks to take over.
 - The pane shows `waiting: cluster CPU pressure` for a queued run held by the cluster's node CPU pressure, and the CI resources line adds the node CPU pressure (max and average); both are omitted when the metrics are missing, and "(0% throttled)" now reads "(throttled (own limit))".
 - Collaboration sessions: `swarm_session_*`, `swarm_sessions_list` and `swarm_supervise*` make advisory organisation-wide soft leases (see docs/COLLABORATION.md); the guide and the working-with-swarm2 skill describe them, and `swarm_task_submit` / `swarm_run_resume` accept `supervise: true` to list overlapping leases as advisory `conflicts`.
 - Swarm2 read tools (swarm_open_project, swarm_run_get, swarm_task_get, swarm_attention_list and swarm_plan_get) accept `view: "summary"` for a short overview; the plugin's capture reminder still reads the default full view, so its durable IDs are unchanged.

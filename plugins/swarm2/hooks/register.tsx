@@ -13,6 +13,7 @@ import { STORED_SCOPE_KEY, STORED_TOKEN_KEY, retryWithNextCandidate } from './to
 import { MIGRATION_REQUIRED_MESSAGE, migratePlainToken, saveTokenSecurely } from './token-storage'
 import { guardToolCall, initGuard, isEnvOverride, isLocalOn, rememberProjects, reportGuard, setLocal } from './guard-hook'
 import { lastReportAck, setPluginVersion } from './plugin-report'
+import { endSessionSync, resumeSessionSync, startSessionSync } from './session-sync'
 import { buildDoctorReport, formatDoctorReport, gatherDoctor } from './doctor'
 import { deadline } from './deadline'
 import {
@@ -46,7 +47,7 @@ import {
 } from './toasts'
 
 /** Keep equal to .claude-plugin/plugin.json `version` (a test checks it); shown in the pane's footer. */
-export const PLUGIN_VERSION = '0.6.378'
+export const PLUGIN_VERSION = '0.6.379'
 
 /** PROD for the production host; custom servers show their configured host. */
 export function environmentLabel(base: string): { name: string; host: string } {
@@ -517,11 +518,21 @@ export const register: Register = (on, options) => {
   let { token } = connection // the configured token; updated when the migration activates a verified secure copy
   setPluginVersion(PLUGIN_VERSION)
 
-  on('classic.Stop', ($, e, next) => stopReminders(
-    () => $.session.messages(), ms => deadline($, ms, undefined), text => $.ui.log(text), () => next(e), e.last_assistant_message,
-  ))
+  on('classic.Stop', ($, e, next) => {
+    endSessionSync($) // the turn is over: its collaboration lease is released (session-sync.ts)
+    return stopReminders(
+      () => $.session.messages(), ms => deadline($, ms, undefined), text => $.ui.log(text), () => next(e), e.last_assistant_message,
+    )
+  })
+
+  // a turn that starts attaches the collaboration session again, after the previous turn's Stop released it (session-sync.ts)
+  on('turn.start', ($, e, next) => {
+    resumeSessionSync($)
+    return next(e)
+  })
 
   on('session.start', async ($, e, next) => {
+    startSessionSync($) // best-effort and never awaited: the session attaches in the background (session-sync.ts)
     await $.command.register({ name: 'swarm2', description: 'Show the Swarm2 control pane' })
     await $.command.register({ name: 'swarm2-token', description: 'Save the read-only Swarm2 status token (s2s_…), or "clear"' })
     await $.command.register({ name: 'swarm2-local', description: 'Allow (on) or block (off, the default) local edits to Swarm2 repos in this session' })
@@ -554,6 +565,7 @@ export const register: Register = (on, options) => {
   // the host's lifecycle end for this plugin: no timer, retry or answer outlives the session
   on('session.end', ($, e, next) => {
     disposePoll()
+    endSessionSync($)
     return next(e)
   })
 

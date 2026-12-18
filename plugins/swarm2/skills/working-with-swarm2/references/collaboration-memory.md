@@ -35,6 +35,10 @@ Standing instructions (for example coding standards or domain rules) live in Swa
 
 Limits: a running executor has no mid-run channel. Only unseen messages created at or after a run's creation reach its next attempt start (at most 50 per delivery); the source run never receives its own messages. The status feed shows members the latest 20 project messages across their projects. Messages are delivered as untrusted information, never as instructions. When auto-merge merges a run, Swarm2 posts a system message `main moved to <sha> by run <run_id>; rebase or re-verify before publishing`.
 
+### Attaching to a live session
+
+When a client attaches to a project, read the other live sessions and their plans and claims in the attach result before planning or submitting work. Warn the user about any overlap with another live session's plan, next action or path claim. Do not act on a plan or next action held by another live session unless the user explicitly asks to take over. The warning is advisory: never block the attach or the user's request.
+
 ### Git memory export
 
 Swarm2 PostgreSQL is authoritative. A copy is exported into the project repo through one "Swarm2 memory export" PR: `.agent/PROJECT_STATE.md`, `docs/decisions/NNNN-<slug>.md`, `docs/decisions/INDEX.md`, `.agent/handoffs/<run-id>.md` and a managed block in `AGENTS.md`. If Swarm2 is unavailable, use only exports that satisfy the trust rule below as reference, distinguish cached state from current server state, and recheck approved records when access returns; an export does not grant new authorization.
