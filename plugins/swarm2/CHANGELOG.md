@@ -1,6 +1,6 @@
 # Changelog
 
-## 0.6.377
+## 0.6.378
 
 - Adds the AI working contract (exact-path plan format, acceptance per area, supervision loop, recovery playbook by failure code) as `docs/AI-WORKING-CONTRACT.md`; the packaged skill picks it up once the canonical `skills/working-with-swarm2/` tree carries it.
 - Stage statistics include the backlog janitor's counts: open findings by kind, findings opened and resolved, and actions by outcome.
@@ -19,6 +19,8 @@
 - `swarm_ci_run` can re-verify a head against a moved base by re-running only the affected tests (`incremental: "auto"`); the CI evidence records the mode (`incremental_mode`) and any `escalation_reason`, and full stays the default with any trigger escalating to the full suite.
 - Large projects get a measured size profile and tier (`small` or `large`), with automatic verifier defaults that never reduce verification, exceed org caps or override owner settings; documented in docs/TESTING.md and docs/TASK-ENGINE.md.
 - The working-with-swarm2 plan-lint step names every lint rule that can fire: `plugin_acceptance`, `duplicate_migration` and `stale_migration` as well as the existing glob, acceptance and block-count rules.
+- MCP tools: typed success and error envelope builders (`successResult`, `errorResult`) carrying error code, retryable and next_actions; delivery, CI, deploy and merge train tools return the envelope (contract_status, legacy_state, handles, poll_after_ms) alongside their existing fields and declare it as outputSchema; attention and monitoring tools (attention list, stalled work, activity, health, notices) return the envelope with an outputSchema and poll_after_ms where polling applies; project, settings and credential tools add the standard envelope (status, summary, next_actions, handles, evidence) and an outputSchema, existing fields unchanged and secret keys never in structuredContent; plan tools (`swarm_plan_*`) declare the envelope outputSchema and add status, legacy_state, summary, next_actions and handles to their results. The working-with-swarm2 skill describes the same status vocabulary, wait reasons, envelope fields, `poll_after_ms` and
+  `idempotency_key`/`format`/`dry_run` request fields as the server instructions and `swarm_guide`.
 - The Swarm2 pane now shows the merge sub-steps of a run while it is merging.
 - The pane shows Antigravity usage as attempts (24 h and 7 d), never a percent or remaining quota, for unmeasured accounts and next to the cooldown of cooling accounts.
 - The pane has a sanitised `name (label)` line for the client of a task or run (the version and other fields are never shown); rows show it once the feed carries the client.
