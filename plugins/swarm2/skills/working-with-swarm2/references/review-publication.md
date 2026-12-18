@@ -52,6 +52,13 @@ swarm_ci_run({
 
 `swarm_merge_record({ repo, pr_number, emergency_bypass? })` (owner or maintainer) RECORDS a pull request that a human already merged on GitHub so its merge commit can be deployed. It never performs, approves or retries a merge. The client names only the PR: Swarm2 verifies every merge fact against GitHub (merged state, base repository and branch, no forks, merge commit contained in the base branch, merger) and links a `swarm2/<run_id>` PR to its run only when the PR head equals that run's verified head. The mandatory CI gate requires full-suite evidence on the exact PR head (or zero `new_failures`); otherwise it refuses with `ci_evidence_missing` or `ci_failed`, and nothing is recorded on `merge_unverified`. Only a project owner may pass `emergency_bypass: { reason }`; it is audited and returned as `ci_gate.via`. Recording the same PR again returns the stored record.
 
+### Hotfix lane
+
+- Mark a hotfix before the merge: `swarm_task_submit` with `hotfix: true` and `hotfix_reason` (forces urgent, never planner, eligibility forecast only), or on the pull request's hotfix page once the PR exists, with its exact head SHA and changed files. The server re-checks eligibility (security paths, credential or secret files, migrations, CI workflows, gate scripts, deploy config, Dockerfiles, package manifests, lockfiles and the size limits) and refuses an ineligible change with its reasons.
+- Owner approval is required: only a project owner approves or rejects a hotfix, and only for the exact head it names. An approval is a deploy approval for that head alone. You cannot approve, reject or deploy a hotfix; report that the owner must decide.
+- A hand-merged hotfix moves to merged only when the merged head is the exact approved head. `swarm_merge_record` has no hotfix flag: record the merge as usual.
+- Full CI and merge evidence still apply to a hotfix. The relaxations (skipping the red-main hold for an approved, verified head, and the owner-approved prod deploy of that head) need green hotfix verification evidence for that exact head. That verification is not recorded at runtime yet, so they do not take effect today.
+
 ### Publication, merge and deploy are separate evidence
 
 - Publication: `swarm_pr_create` result and the run's publication state; a PR existing says nothing about merge.

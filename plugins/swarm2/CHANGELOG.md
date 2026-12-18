@@ -1,6 +1,6 @@
 # Changelog
 
-## 0.6.379
+## 0.6.380
 
 - Adds the AI working contract (exact-path plan format, acceptance per area, supervision loop, recovery playbook by failure code) as `docs/AI-WORKING-CONTRACT.md`; the packaged skill picks it up once the canonical `skills/working-with-swarm2/` tree carries it.
 - Stage statistics include the backlog janitor's counts: open findings by kind, findings opened and resolved, and actions by outcome.
@@ -17,6 +17,7 @@
 - The control feed carries each project's delivery modes (conflict mode, per PR or train batch and wait, CI source) and a queue row's blocking conflict mode, and the plugin has a helper that formats them; the pane does not display them yet, and older servers omit the fields.
 - Approval requests that use elicitation apply only on an explicit Yes; timeout, decline or unsupported clients leave the request pending, and each elicitation ID is single-use, bound to its session and user.
 - Skill guidance: claim narrow paths (never `src/**`/`test/**`/`migrations/**`; a waiting run keeps its reservation), steer with `changes_scope: false` unless adding paths, merge only with `evidence.ok` and `base_contained`, plans ship one PR at the end, and hotfixes go as an urgent direct run. Sign-in wording now covers GitHub for external organisations.
+- The pane's DELIVERY section shows a line per hotfix in the status feed (`HOTFIX #N · stage … · to prod …`, the stage and the time from approval to production when the server sends them), and the weekly attention digest gives owners a hotfix line (count by stage, median and last time to production) when the week had hotfixes.
 - `swarm_ci_run` can re-verify a head against a moved base by re-running only the affected tests (`incremental: "auto"`); the CI evidence records the mode (`incremental_mode`) and any `escalation_reason`, and full stays the default with any trigger escalating to the full suite.
 - Large projects get a measured size profile and tier (`small` or `large`), with automatic verifier defaults that never reduce verification, exceed org caps or override owner settings; documented in docs/TESTING.md and docs/TASK-ENGINE.md.
 - The working-with-swarm2 plan-lint step names every lint rule that can fire: `plugin_acceptance`, `duplicate_migration` and `stale_migration` as well as the existing glob, acceptance and block-count rules.
