@@ -1,6 +1,6 @@
 # Changelog
 
-## 0.6.386
+## 0.6.387
 
 - Adds the AI working contract (exact-path plan format, acceptance per area, supervision loop, recovery playbook by failure code) as `docs/AI-WORKING-CONTRACT.md`; the packaged skill picks it up once the canonical `skills/working-with-swarm2/` tree carries it.
 - Stage statistics include the backlog janitor's counts: open findings by kind, findings opened and resolved, and actions by outcome.
@@ -29,6 +29,7 @@
   `idempotency_key`/`format`/`dry_run` request fields as the server instructions and `swarm_guide`.
 - The Swarm2 pane now shows the merge sub-steps of a run while it is merging.
 - Documents the merge train's load-aware batching (adaptive settings, busy cap and window, grouping rules), its `swarm2_train_*` metrics and the merge-train Grafana dashboard in `docs/TRAIN.md` and `docs/OBSERVABILITY.md`.
+- Finished but unmerged work is never discarded silently: cancel parks it (`parked_work`), resume keeps it, and discarding is owner-only and audited.
 - The pane shows Antigravity usage as attempts (24 h and 7 d), never a percent or remaining quota, for unmeasured accounts and next to the cooldown of cooling accounts.
 - The pane has a sanitised `name (label)` line for the client of a task or run (the version and other fields are never shown); rows show it once the feed carries the client.
 - The pane's settings footer shows each repo's train batch/wait and CI source.
