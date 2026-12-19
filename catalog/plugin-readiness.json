@@ -132,15 +132,43 @@
         "status": "account_or_workspace_specific"
       },
       "live_checks": {
-        "oauth": "not_tested",
-        "read_operation": "not_tested",
+        "oauth": "passed_on_tested_clients_only",
+        "read_operation": "passed_on_tested_clients_only",
         "cli_install": {
           "claude_code_2.1.326": "passed",
           "codex_0.172.0": "passed",
           "source_access": "public"
         },
         "codex_0.172.0_mcp_list": "passed_clean_local_profile_1.2.0",
-        "codex_0.172.0_direct_oauth_start": "pending_service_rollout"
+        "codex_0.172.0_direct_oauth_start": "passed",
+        "write_operation": "not_tested",
+        "release_1.2.0": {
+          "verified_utc": "2026-12-19",
+          "codex_cli_0.172.0": {
+            "oauth": "passed",
+            "discovery": "passed",
+            "tools": 387,
+            "input_schemas": "matched",
+            "get_me": "passed",
+            "documentation_read": "passed",
+            "ticket_read_and_filters": "passed",
+            "invalid_filter_rejection": "passed"
+          },
+          "claude_code_2.1.326": {
+            "existing_session": "passed",
+            "tools": 387,
+            "get_me": "passed",
+            "ticket_read_and_filters": "passed"
+          },
+          "claude_ai_connection_in_claude_code": {
+            "existing_session": "passed",
+            "tools": 387,
+            "get_me": "passed",
+            "ticket_read_and_filters": "passed"
+          },
+          "chatgpt_web": "not_tested",
+          "other_clients_and_platforms": "not_tested"
+        }
       },
       "tenant_context": "Use get_me, list_docs and get_doc from the authenticated connection for identity and service guidance."
     },
