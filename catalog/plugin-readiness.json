@@ -125,7 +125,7 @@
           "listed": true,
           "package_status": "compatible",
           "manifest": ".codex-plugin/plugin.json",
-          "reason": "CLI package installed, but the server was absent from the clean-profile MCP list. Direct CLI OAuth discovery also returned an issuer mismatch."
+          "reason": "The native descriptor declares the Sunday server and registered public client. Sign in with your own NetConnect account."
         }
       },
       "cloud": {
@@ -139,8 +139,8 @@
           "codex_0.172.0": "passed",
           "source_access": "public"
         },
-        "codex_0.172.0_mcp_list": "server_absent_after_package_install",
-        "codex_0.172.0_direct_oauth_start": "issuer_mismatch"
+        "codex_0.172.0_mcp_list": "passed_clean_local_profile_1.2.0",
+        "codex_0.172.0_direct_oauth_start": "pending_service_rollout"
       },
       "tenant_context": "Use get_me, list_docs and get_doc from the authenticated connection for identity and service guidance."
     },
