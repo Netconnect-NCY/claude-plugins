@@ -64,11 +64,17 @@ codex plugin add sunday@netconnect-claude-plugins
 codex mcp list
 ```
 
-Complete the authentication prompt, or run `codex mcp login <server-name>` with
-the exact Sunday server name shown by your client. If the server is missing
-from the list, see the [Codex CLI connection help](https://github.com/Netconnect-NCY/claude-plugins#codex-cli-connection-help).
-The native catalog is named
-`netconnect-claude-plugins`; the Claude catalog below is named `netconnect`.
+Sunday 1.2.0 declares the native `sunday` server, public client ID and scopes.
+If the server is absent, update the marketplace and reopen the client.
+When listed, run `codex mcp login sunday` and complete the browser prompt.
+Verify with `get_me` followed by `list_departments`. On an issuer mismatch, check
+that resource discovery for Codex names the public Keycloak realm. Keep
+issuer validation enabled and report stale metadata to the service owner.
+
+The portable descriptors live in `openai/` to avoid masking native discovery.
+For an OpenAI package, copy both files from `openai/` to the archive root and
+include the adjacent `skills/` directory at that root. Keep personal app IDs
+out of the shared package.
 
 ## Claude Code
 

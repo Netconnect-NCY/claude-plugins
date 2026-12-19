@@ -28,6 +28,13 @@ MASKING_FILES = ("plugin.json", "mcp.json")
 NATIVE_SERVER_KEYS = {"url", "oauth", "scopes", "enabled"}
 # Products whose Codex listing must stay on the native layout, with their public connection details.
 NATIVE_LISTINGS = {
+    "sunday": {
+        "server": "sunday",
+        "url": "https://sunday.work/api/v1/mcp/rpc",
+        "client_id": "sunday-mcp",
+        "scopes": {"openid", "profile", "email", "offline_access"},
+        "skill": "working-with-sunday",
+    },
     "swarm2": {
         "server": "swarm2",
         "url": "https://swarm2-mcp.netconnect.ro/mcp",

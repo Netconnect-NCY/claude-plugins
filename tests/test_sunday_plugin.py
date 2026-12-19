@@ -8,6 +8,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 PACKAGE = ROOT / "plugins" / "sunday"
+PORTABLE = PACKAGE / "openai"
 ENDPOINT = "https://sunday.work/api/v1/mcp/rpc"
 
 
@@ -17,7 +18,7 @@ def read_json(path):
 
 class SundayPackageTests(unittest.TestCase):
     def test_portable_manifest_is_discoverable(self):
-        manifest = read_json(PACKAGE / "plugin.json")
+        manifest = read_json(PORTABLE / "plugin.json")
         self.assertEqual(manifest["$schema"],
                          "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json")
         self.assertEqual(manifest["name"], "sunday")
@@ -30,14 +31,21 @@ class SundayPackageTests(unittest.TestCase):
         self.assertEqual(interface["category"], "Productivity")
 
     def test_compatibility_manifests_preserve_identity_and_version(self):
-        portable = read_json(PACKAGE / "plugin.json")
+        portable = read_json(PORTABLE / "plugin.json")
         for path in [".claude-plugin/plugin.json", ".codex-plugin/plugin.json"]:
             with self.subTest(path=path):
                 compatibility = read_json(PACKAGE / path)
                 self.assertEqual(compatibility["name"], portable["name"])
                 self.assertEqual(compatibility["version"], portable["version"])
         codex = read_json(PACKAGE / ".codex-plugin/plugin.json")
-        self.assertTrue((PACKAGE / codex["mcpServers"]).is_file())
+        self.assertFalse((PACKAGE / "plugin.json").exists())
+        self.assertFalse((PACKAGE / "mcp.json").exists())
+        self.assertEqual(list(codex["mcpServers"]), ["sunday"])
+        server = codex["mcpServers"]["sunday"]
+        self.assertEqual(server["url"], ENDPOINT)
+        self.assertEqual(server["oauth"], {"client_id": "sunday-mcp"})
+        self.assertEqual(set(server["scopes"]), {"openid", "profile", "email", "offline_access"})
+        self.assertTrue((PACKAGE / codex["skills"] / "working-with-sunday/SKILL.md").is_file())
         self.assertEqual(codex["interface"],
                          portable["extensions"]["com.openai"]["interface"])
 
@@ -47,13 +55,13 @@ class SundayPackageTests(unittest.TestCase):
         entries = [p for p in marketplace["plugins"] if p["name"] == "sunday"]
         self.assertEqual(len(entries), 1, "Sunday must survive other plugin releases")
         entry = entries[0]
-        self.assertEqual(entry["version"], read_json(PACKAGE / "plugin.json")["version"])
+        self.assertEqual(entry["version"], read_json(PORTABLE / "plugin.json")["version"])
         self.assertEqual(entry["source"], {
             "source": "git-subdir",
             "url": "https://github.com/Netconnect-NCY/claude-plugins.git",
             "path": "plugins/sunday",
         })
-        self.assertTrue((ROOT / entry["source"]["path"] / "plugin.json").is_file())
+        self.assertTrue((ROOT / entry["source"]["path"] / ".codex-plugin" / "plugin.json").is_file())
         self.assertEqual(entry["policy"], {
             "installation": "AVAILABLE", "authentication": "ON_INSTALL"})
 
@@ -64,7 +72,7 @@ class SundayPackageTests(unittest.TestCase):
         self.assertEqual((ROOT / entries[0]["source"]).resolve(), PACKAGE.resolve())
 
     def test_remote_mcp_and_provided_public_oauth_agree(self):
-        config = read_json(PACKAGE / "mcp.json")
+        config = read_json(PORTABLE / "mcp.json")
         self.assertEqual(config["$schema"],
                          "https://agent-plugins.org/schemas/1.0.0/mcp.schema.json")
         self.assertEqual(list(config["mcpServers"]), ["sunday"])
@@ -113,6 +121,9 @@ class SundayPackageTests(unittest.TestCase):
         self.assertIsNotNone(frontmatter)
         self.assertEqual(frontmatter.group(1), skills[0].parent.name)
         self.assertEqual(frontmatter.group(1), "working-with-sunday")
+        for term in ('"status":["WORKING"]', '"departmentId":[', 'upload_ticket_file',
+                     'contentBase64', 'decide_ticket_delivery', 'newOwnerId', 'get_me'):
+            self.assertIn(term, content)
         self.assertGreater(len(frontmatter.group(2)), 20)
         self.assertLess(len(content.encode()), 1024 * 1024)
         for target in re.findall(r"\]\(([^)]+)\)", content):

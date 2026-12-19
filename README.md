@@ -171,17 +171,13 @@ error with account details and tokens removed. [Marketplace issue tracker](https
 
 ## Codex CLI connection help
 
-On Codex CLI 0.172.0, all six packages installed in a clean profile with the
-required GitHub access. Fleet appeared in `codex mcp list`. Sunday was absent
-from that list.
+**Sunday.** Install Sunday 1.2.0 or later, run `codex mcp list` and confirm
+that `sunday` is listed. Run `codex mcp login sunday` to sign in, then verify
+your account with `get_me`. See [Sunday setup](plugins/sunday/README.md#codex-cli)
+for troubleshooting and the separate ChatGPT web connection.
 
 **Swarm2.** Follow the [Swarm2 quick start](#swarm2-quick-start) for install,
 sign-in and update steps.
-
-**Sunday.** A direct Codex CLI login returned an OAuth issuer mismatch during
-discovery. Use your existing Sunday connection, Claude Code, or the
-[ChatGPT web setup](plugins/sunday/README.md#chatgpt-web) while that route is
-unavailable.
 
 ## What validation proves
 

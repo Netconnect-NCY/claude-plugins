@@ -31,7 +31,7 @@
     },
     {
       "name": "sunday",
-      "version": "1.1.1",
+      "version": "1.2.0",
       "source": {
         "source": "git-subdir",
         "url": "https://github.com/Netconnect-NCY/claude-plugins.git",

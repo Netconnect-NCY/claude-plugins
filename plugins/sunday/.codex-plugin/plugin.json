@@ -1,13 +1,26 @@
 {
   "name": "sunday",
   "description": "Connects your AI to Sunday (sunday.work), NetConnect's work management system: tickets, projects, reports, leaves, overtime, evaluations. Sign in with your NetConnect account; you act as yourself with your own Sunday rights.",
-  "version": "1.1.1",
+  "version": "1.2.0",
   "author": {
     "name": "Netconnect-NCY",
     "url": "https://github.com/Netconnect-NCY"
   },
   "homepage": "https://sunday.work/how-tickets-work",
-  "mcpServers": "./.mcp.json",
+  "mcpServers": {
+    "sunday": {
+      "url": "https://sunday.work/api/v1/mcp/rpc",
+      "oauth": {
+        "client_id": "sunday-mcp"
+      },
+      "scopes": [
+        "openid",
+        "profile",
+        "email",
+        "offline_access"
+      ]
+    }
+  },
   "interface": {
     "displayName": "Sunday",
     "shortDescription": "Manage work in Sunday",
@@ -19,5 +32,6 @@
       "Show my open Sunday tickets and blockers.",
       "Find the status and recent updates of a Sunday ticket."
     ]
-  }
+  },
+  "skills": "./skills/"
 }
