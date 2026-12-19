@@ -66,3 +66,11 @@ test('a missing typical duration or PR number shows without them', () => {
   expect(untimed!.elapsed).toBe('')
   expect(deployingLine(untimed!)).toBe('swarm2-mcp #849 → prod rolling out')
 })
+
+test('the pane shows waiting for tests; only a real approval shows awaiting approval', () => {
+  const [real] = deployingNow([dep({ status: 'awaiting_approval', phase: 'awaiting_approval' })], NOW)
+  expect(real!.word).toBe('awaiting approval')
+  const [ci] = deployingNow([dep({ status: 'awaiting_approval', phase: 'waiting_for_tests', reason: 'autopilot_awaiting_ci' })], NOW)
+  expect(ci?.word).toBe('waiting for tests')
+  expect(deployingLine(ci!)).toContain('waiting for tests')
+})

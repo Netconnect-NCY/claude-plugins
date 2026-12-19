@@ -11,10 +11,10 @@ import { formatDuration } from './pane/format'
 export const FINISHED_TTL_MS = 10 * 60_000
 
 const PHASE_WORD = new Map([
-  ['queued', 'queued'], ['awaiting_approval', 'awaiting approval'], ['building', 'building'], ['deploying', 'rolling out'], ['verifying', 'verifying'],
+  ['queued', 'queued'], ['waiting_for_tests', 'waiting for tests'], ['awaiting_approval', 'awaiting approval'], ['building', 'building'], ['deploying', 'rolling out'], ['verifying', 'verifying'],
 ])
 
-/** The short word for a phase: queued, building, rolling out, verifying, awaiting approval; an unknown phase reads as it is. */
+/** The short word for a phase: queued, waiting for tests, building, rolling out, verifying, awaiting approval; an unknown phase reads as it is. */
 export function phaseWord(phase: string): string {
   return PHASE_WORD.get(phase) ?? phase.replace(/_/g, ' ')
 }
