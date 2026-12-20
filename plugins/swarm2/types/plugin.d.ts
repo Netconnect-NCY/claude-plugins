@@ -247,7 +247,10 @@ export type SettingEntry = {
 
 export type Other = { name: string; active_runs: number; models: Record<string, number> }
 
-export type Attention = { kind: string; id?: string; text: string; url: string | null }
+/** decide: only a person can unblock it; review: worth a look; ambient: informational. Absent from older servers. */
+export type AttentionLevel = 'decide' | 'review' | 'ambient'
+
+export type Attention = { kind: string; id?: string; text: string; url: string | null; level?: AttentionLevel }
 
 export type Deployment = {
   /** Absent on older servers: treat as a Swarm-triggered deployment. */

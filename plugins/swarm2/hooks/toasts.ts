@@ -174,7 +174,8 @@ export function attentionKey(item: Attention): string {
 
 /** An attention item's toast text. */
 export function attentionToastText(n: Attention): string {
-  return n.kind === 'notice' ? `Swarm2: ${n.text}` : `Swarm2 needs you: ${n.text}`
+  const level = n.level ? `[${n.level}] ` : ''
+  return n.kind === 'notice' ? `Swarm2: ${level}${n.text}` : `Swarm2 needs you: ${level}${n.text}`
 }
 
 /** seen null before the first load (records only); each new item of a kind no other rule covers toasts once. */
@@ -247,6 +248,14 @@ export function severityOf(kind: ToastKind, status: string | null | undefined): 
     case 'message':
       return 'info'
   }
+}
+
+/** An attention item's toast severity: by its level when the server sends one (decide 🔴, review 🟡, ambient 🔵), else by kind. */
+export function attentionSeverity(n: Pick<Attention, 'kind' | 'level'> | null | undefined): Severity {
+  if (n?.level === 'decide') return 'problem'
+  if (n?.level === 'review') return 'warn'
+  if (n?.level === 'ambient') return 'info'
+  return severityOf('attention', n?.kind)
 }
 
 /** What a run toast (toastFor) announces, for severityOf('run', …); null when toastFor would return null. */
