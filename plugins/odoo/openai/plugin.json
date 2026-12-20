@@ -1,0 +1,37 @@
+{
+  "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
+  "name": "odoo",
+  "version": "1.0.0",
+  "description": "Connect to Odoo with NetConnect SSO, verify your account and companies, and inspect records and reports using your existing access.",
+  "author": {
+    "name": "Netconnect-NCY",
+    "url": "https://github.com/Netconnect-NCY"
+  },
+  "homepage": "https://github.com/Netconnect-NCY/claude-plugins/tree/main/plugins/odoo",
+  "repository": "https://github.com/Netconnect-NCY/claude-plugins",
+  "keywords": [
+    "odoo",
+    "netconnect",
+    "erp",
+    "reporting",
+    "mcp"
+  ],
+  "extensions": {
+    "com.openai": {
+      "interface": {
+        "displayName": "NetConnect Odoo",
+        "shortDescription": "Inspect Odoo data and reports",
+        "longDescription": "Check your Odoo identity and company scope, explore available models and review reports. Sign in with NetConnect SSO. Your Odoo account and service permissions determine which tools and records are available.",
+        "developerName": "NetConnect",
+        "category": "Productivity",
+        "websiteURL": "https://github.com/Netconnect-NCY/claude-plugins/tree/main/plugins/odoo",
+        "logo": "./assets/logo.svg",
+        "composerIcon": "./assets/logo.svg",
+        "defaultPrompt": [
+          "Check my Odoo identity, active company and read-only status without reading business records.",
+          "Which financial reports are available for my current Odoo company?"
+        ]
+      }
+    }
+  }
+}

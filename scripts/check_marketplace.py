@@ -28,6 +28,13 @@ MASKING_FILES = ("plugin.json", "mcp.json")
 NATIVE_SERVER_KEYS = {"url", "oauth", "scopes", "enabled"}
 # Products whose Codex listing must stay on the native layout, with their public connection details.
 NATIVE_LISTINGS = {
+    "odoo": {
+        "server": "odoo",
+        "url": "https://odoo-mcp.netconnect.ro/mcp",
+        "client_id": "odoo-migration-mcp",
+        "scopes": {"openid", "profile", "email"},
+        "skill": "working-with-odoo",
+    },
     "sunday": {
         "server": "sunday",
         "url": "https://sunday.work/api/v1/mcp/rpc",

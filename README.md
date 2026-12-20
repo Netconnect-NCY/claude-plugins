@@ -11,7 +11,7 @@ account. If you already have a working connection to that service, reuse it.
 | Use the Fleet connection | [SSH-Fleet Connect](plugins/ssh-fleet-connect/README.md) (`ssh-fleet-connect`) | A Fleet role. The package source is public. |
 | Use Fleet with engineering skills and Claude hooks | [SSH-Fleet](https://github.com/Netconnect-NCY/ssh-fleet-plugin) (`ssh-fleet`) | GitHub read access to the private package and a Fleet role. Choose one Fleet package per client. |
 | Follow project delivery checkpoints | [Golden Path](https://github.com/Netconnect-NCY/golden-path) (`golden-path`) | GitHub read access to the private package. It has no bundled service sign-in. |
-| Work in Odoo | An existing Odoo connection, where available | A generic marketplace package is pending. Ask your workspace admin which Odoo connection is available to you. |
+| Inspect Odoo records and reports | [NetConnect Odoo](plugins/odoo/README.md) (`odoo`) | Your NetConnect SSO account and access to the intended Odoo company. |
 
 ## Install in your client
 
@@ -55,7 +55,7 @@ Open a fresh session and ask **“Help me connect the NetConnect services I need
 For MCP packages, check `codex mcp list`. If your service is listed and needs
 OAuth, run `codex mcp login <server-name>` using the listed name.
 
-If Sunday is missing from `codex mcp list`, see
+If Sunday or Odoo is missing from `codex mcp list`, see
 [Codex CLI connection help](#codex-cli-connection-help). For Swarm2, see the
 [Swarm2 quick start](#swarm2-quick-start).
 
@@ -66,6 +66,7 @@ plugins. If you already added the marketplace, these links open the desktop
 install flow for
 [NetConnect Setup](codex://plugins/install/netconnect?marketplace=netconnect-claude-plugins),
 [Sunday](codex://plugins/install/sunday?marketplace=netconnect-claude-plugins),
+[NetConnect Odoo](codex://plugins/install/odoo?marketplace=netconnect-claude-plugins),
 [Swarm2](codex://plugins/install/swarm2?marketplace=netconnect-claude-plugins)
 or [SSH-Fleet Connect](codex://plugins/install/ssh-fleet-connect?marketplace=netconnect-claude-plugins).
 If the marketplace is unknown, the link opens the Plugins page.
@@ -85,6 +86,7 @@ availability. If it is marked **Desktop only**, use the desktop app or a cloud
 entry for the same service. Where custom MCP is enabled, follow your service's
 cloud connection guide. [Sunday web setup](plugins/sunday/README.md#chatgpt-web) ·
 [Swarm2 web setup](docs/swarm2-chatgpt-web.md) ·
+[Odoo cloud setup](plugins/odoo/README.md#chatgpt-web-and-other-cloud-clients) ·
 [Custom MCP connections](https://help.openai.com/en/articles/12584461-connecting-custom-mcp-servers-in-chatgpt)
 
 ### Claude Desktop / Cowork
@@ -153,6 +155,7 @@ Start a fresh chat with the plugin enabled and try one small read.
 | Service | First check |
 | --- | --- |
 | Sunday | Ask “Who am I in Sunday?” using the `get_me` tool. |
+| Odoo | Ask “Check my Odoo identity, active company and read-only status” using `agent_context_bootstrap`. |
 | Swarm2 | Ask “What can my current Swarm2 account do?” using `swarm_capabilities`. |
 | SSH-Fleet | Ask for your Fleet identity or available capabilities. |
 | Golden Path | Ask the client to load the Golden Path skill and show its starting checkpoint. |
@@ -170,6 +173,10 @@ For a marketplace problem, include your client and version, plugin name, and the
 error with account details and tokens removed. [Marketplace issue tracker](https://github.com/Netconnect-NCY/claude-plugins/issues)
 
 ## Codex CLI connection help
+
+**Odoo.** Install `odoo@netconnect-claude-plugins`, check `codex mcp list` and
+run `codex mcp login odoo` if needed. [Odoo setup](plugins/odoo/README.md#codex-cli)
+covers first access, duplicate connections and SSO errors.
 
 **Sunday.** Install Sunday 1.2.0 or later, run `codex mcp list` and confirm
 that `sunday` is listed. Run `codex mcp login sunday` to sign in, then verify
@@ -207,7 +214,7 @@ it is not the same as an authenticated successful call.
 | SSH-Fleet | Canonical `Netconnect-NCY/ssh-fleet-mcp/claude-plugin`. `ssh-fleet-plugin` is a private generated mirror. |
 | SSH-Fleet Connect | This repository: `plugins/ssh-fleet-connect`. |
 | Golden Path | The private `Netconnect-NCY/golden-path` repository, under `plugin/`. |
-| Odoo | Generic distribution pending; private implementation mappings are not published here. |
+| Odoo | This repository maintains the public connection and reporting skill in `plugins/odoo`. |
 
 Reusable public skills should explain the procedure and request current tenant
 context from authenticated MCP tools. Keep customer networks, account/person
@@ -230,7 +237,7 @@ python3 scripts/check_marketplace.py
 python3 -m unittest discover -s tests -p 'test_*.py' -v
 ```
 
-The tests include Sunday package checks and regressions for omitted entries,
+The tests include Odoo and Sunday package checks and regressions for omitted entries,
 shared-catalog replacement, unresolved local sources, version drift, private
 source copying, and accidental credential/tenant artifacts. The checks do not
 fetch private repositories or perform service authentication. Artifact checks
