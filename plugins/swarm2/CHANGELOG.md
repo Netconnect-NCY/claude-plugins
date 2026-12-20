@@ -1,6 +1,6 @@
 # Changelog
 
-## 0.6.388
+## 0.6.389
 
 - Adds the AI working contract (exact-path plan format, acceptance per area, supervision loop, recovery playbook by failure code) as `docs/AI-WORKING-CONTRACT.md`; the packaged skill picks it up once the canonical `skills/working-with-swarm2/` tree carries it.
 - Stage statistics include the backlog janitor's counts: open findings by kind, findings opened and resolved, and actions by outcome.
@@ -46,6 +46,7 @@
 - Pane: the plans section collapses more than six plans to one count line (`N plans · K planning · M waiting for you`) and cuts a short budget with `+N more`; a Cluster line shows the feed's nodes, pods and CPU requested, flagged `pods full, CPU idle` when a node is full on pods while its CPU is idle.
 - The Swarm2 pane settles every finished deploy (superseded, outcome unknown, skipped) with a mark instead of the running spinner: a superseded row reads "superseded by" or "already live via" the newer deploy, and older rows of a change collapse once its newer deploy is live.
 - The pane shows a Supervisor line with the Delivery Supervisor mode, last tick and decisions.
+- Docs: the plan start gates (`after`, `waiting_dependency`) are described as planned in the working contract; they are not available yet.
 - `swarm_plan_resume` takes `widening.blocks`: widen only the named blocks (their paths are merged with yours) instead of giving every resumed and pending block the union, which could reserve most of the repository.
 - The pane's queue hook parses the plan facts (queue position, project share, lane, PR-published and conflict); the control feed sends them once its schema allows the optional keys.
 - The working-with-swarm2 skill documents the public error fields, read-scope policy and notice tools, and server identity fields in swarm_capabilities.
