@@ -1,6 +1,6 @@
 # Changelog
 
-## 0.6.387
+## 0.6.388
 
 - Adds the AI working contract (exact-path plan format, acceptance per area, supervision loop, recovery playbook by failure code) as `docs/AI-WORKING-CONTRACT.md`; the packaged skill picks it up once the canonical `skills/working-with-swarm2/` tree carries it.
 - Stage statistics include the backlog janitor's counts: open findings by kind, findings opened and resolved, and actions by outcome.
@@ -48,6 +48,7 @@
 - The pane shows a Supervisor line with the Delivery Supervisor mode, last tick and decisions.
 - `swarm_plan_resume` takes `widening.blocks`: widen only the named blocks (their paths are merged with yours) instead of giving every resumed and pending block the union, which could reserve most of the repository.
 - The pane's queue hook parses the plan facts (queue position, project share, lane, PR-published and conflict); the control feed sends them once its schema allows the optional keys.
+- The working-with-swarm2 skill documents the public error fields, read-scope policy and notice tools, and server identity fields in swarm_capabilities.
 - The pane's Queue section marks a cut queue with a `partial` badge beside the leftover count (`+N more` per repo, `+N more repos` when repos are left out).
 - The plugin report carries `skill_version`, the version of the loaded working-with-swarm2 skill. plugin-report.ts reads the bundled SKILL.md lazily, once, and sends the `version` its frontmatter declares, else the plugin version (the skill is released with the plugin). The key is omitted when the skill file cannot be read or the value is not a plain x.y.z.
 - When the inner `claude plugin test` run fails or reports no verdict, the Bun shim's error now includes its exit code and a redacted stderr tail.
