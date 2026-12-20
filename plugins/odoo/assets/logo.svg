@@ -1,0 +1,6 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="128" height="128" viewBox="0 0 128 128" role="img" aria-label="NetConnect business reports">
+  <rect x="4" y="4" width="120" height="120" rx="28" fill="#57364F"/>
+  <rect x="27" y="23" width="74" height="82" rx="8" fill="#FFF"/>
+  <path d="M43 40h42" stroke="#57364F" stroke-width="7" stroke-linecap="round"/>
+  <path d="M46 86V73m18 13V63m18 23V53" fill="none" stroke="#087F80" stroke-linecap="round" stroke-width="10"/>
+</svg>

@@ -1,0 +1,11 @@
+{
+  "mcpServers": {
+    "odoo": {
+      "type": "http",
+      "url": "https://odoo-mcp.netconnect.ro/mcp",
+      "oauth": {
+        "clientId": "odoo-migration-mcp"
+      }
+    }
+  }
+}

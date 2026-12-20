@@ -45,7 +45,7 @@ class MarketplaceTests(unittest.TestCase):
         self.change_json(".agents/plugins/marketplace.json",
                          lambda d: d.update(plugins=[p for p in d["plugins"] if p["name"] == "swarm2"]))
         errors = self.assert_invalid("possible catalog overwrite")
-        for name in ("sunday", "ssh-fleet", "ssh-fleet-connect", "golden-path"):
+        for name in ("sunday", "odoo", "ssh-fleet", "ssh-fleet-connect", "golden-path"):
             self.assertTrue(any(f"missing required plugin {name}" in error for error in errors))
 
     def test_reviewed_external_source_pin_cannot_disappear(self):
@@ -74,10 +74,24 @@ class MarketplaceTests(unittest.TestCase):
         self.change_json(".agents/plugins/marketplace.json", duplicate_swarm2)
         self.assert_invalid("duplicate plugin swarm2")
 
-    def test_nonexistent_odoo_package_cannot_be_advertised(self):
+    def test_nonexistent_package_cannot_be_advertised(self):
+        self.change_json("catalog/plugin-readiness.json", lambda d: d["plugins"].append({
+            "name": "pending", "canonical_source": {"status": "private_mapping_not_published"},
+            "distribution": {"kind": "none"}, "cloud": {}, "live_checks": {},
+            "clients": {client: {"listed": False, "package_status": "not_packaged", "reason": "Pending"}
+                        for client in CHECK.CATALOGS}}))
         self.change_json(".agents/plugins/marketplace.json", lambda d: d["plugins"].append({
-            "name": "odoo", "version": "1.0.0", "source": {"source": "git-subdir", "url": CHECK.CATALOG_URL, "path": "plugins/odoo"}}))
-        self.assert_invalid("odoo is listed before it is ready")
+            "name": "pending", "version": "1.0.0", "source": {"source": "git-subdir", "url": CHECK.CATALOG_URL, "path": "plugins/pending"}}))
+        self.assert_invalid("pending is listed before it is ready")
+
+    def test_odoo_native_static_client_is_required(self):
+        self.change_json("plugins/odoo/.codex-plugin/plugin.json",
+                         lambda d: d["mcpServers"]["odoo"].pop("oauth"))
+        self.assert_invalid("odoo MCP server OAuth client changed unexpectedly")
+
+    def test_odoo_native_descriptor_must_not_be_masked(self):
+        shutil.copyfile(self.root / "plugins/odoo/openai/mcp.json", self.root / "plugins/odoo/mcp.json")
+        self.assert_invalid("odoo: root mcp.json masks the native Codex descriptor")
 
     def test_unresolvable_local_source_is_rejected(self):
         self.change_json(".claude-plugin/marketplace.json",
@@ -337,8 +351,9 @@ class MarketplaceTests(unittest.TestCase):
 
     def test_unpackaged_product_does_not_publish_a_private_implementation_mapping(self):
         self.change_json("catalog/plugin-readiness.json",
-                         lambda d: next(p for p in d["plugins"] if p["name"] == "odoo").update(
-                             canonical_source={"repository": "https://github.com/example/private-implementation"}))
+                         lambda d: d["plugins"].append({
+                             "name": "pending", "distribution": {"kind": "none"}, "clients": {},
+                             "canonical_source": {"repository": "https://github.com/example/private-implementation"}}))
         self.assert_invalid("keep private implementation mappings out")
 
     def test_embedded_secret_and_tenant_data_are_rejected_without_echoing_values(self):
