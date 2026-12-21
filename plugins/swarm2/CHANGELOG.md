@@ -1,6 +1,6 @@
 # Changelog
 
-## 0.6.391
+## 0.6.392
 
 - Adds the AI working contract (exact-path plan format, acceptance per area, supervision loop, recovery playbook by failure code) as `docs/AI-WORKING-CONTRACT.md`; the packaged skill picks it up once the canonical `skills/working-with-swarm2/` tree carries it.
 - The pane's NEEDS YOU section and attention toasts show an item's level (`[decide]`, `[review]`, `[ambient]`) and colour it by level (decide red/🔴, review yellow/🟡, ambient plain/🔵); items without a level keep the kind-based colour.
@@ -18,6 +18,7 @@
 - Tests only: the classic.Stop capture tests use explicit fake clocks instead of a real 1.5 s timer and a wall-clock bound, so they no longer fail on loaded CI machines. No behaviour change.
 - The plugin guard adds an opt-in `SWARM2_LOCAL_CODING_MODE=delegation_only` mode: an edit or Bash write into an external git checkout (one that is not a Swarm2 project) is refused unless the audited `/swarm2-local on` override is on; the default mode is unchanged.
 - The control feed carries each project's delivery modes (conflict mode, per PR or train batch and wait, CI source) and a queue row's blocking conflict mode, and the plugin has a helper that formats them; the pane does not display them yet, and older servers omit the fields.
+- The capacity deploy summary and the deploy queue count Autopilot CI waits as "waiting for tests", not as awaiting approval, and a missing count reads as 0; no warning toast for them.
 - The deploying-now line shows "waiting for tests" while Autopilot waits for CI; only a real approval wait reads "awaiting approval".
 - The deploying line names the merge-train batch that shipped a deploy: its batch id, the PRs (three named, then "+N more") and their titles, when the feed sends a train.
 - Approval requests that use elicitation apply only on an explicit Yes; timeout, decline or unsupported clients leave the request pending, and each elicitation ID is single-use, bound to its session and user.

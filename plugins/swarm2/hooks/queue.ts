@@ -94,6 +94,7 @@ export function queueStatus(e: Pick<QueueEntry, 'status' | 'status_reason'>): { 
   if (e.status === 'waiting_quota') return { glyph: '⏸', word: 'waiting for quota' }
   if (e.status === 'running') return { glyph: '▶', word: 'running' }
   if (e.status === 'verifying') return { glyph: '◎', word: 'verifying' }
+  if (e.status.startsWith('awaiting') && e.status_reason?.startsWith('autopilot_awaiting_ci')) return { glyph: '⧗', word: 'waiting for tests' }
   if (e.status.startsWith('awaiting')) return { glyph: '⚑', word: 'awaiting approval' }
   return { glyph: '•', word: e.status.replace(/_/g, ' ') }
 }

@@ -2,7 +2,7 @@ import { describe, expect, test } from 'claude-code/testing'
 
 import type { Account, Deployment, Message, Run } from '../types'
 import {
-  accountKey, accountToastFor, attentionToasts, deployStartToastFor, deploymentKey, deploymentToastFor, MAX_MESSAGE_TOASTS, messageToasts, oneLine,
+  accountKey, accountToastFor, attentionToasts, deployStartToastFor, deploymentKey, deploymentPhase, deploymentToastFor, MAX_MESSAGE_TOASTS, messageToasts, oneLine,
   runKey, severityOf, styleToast, TERMINAL, toastDurations, toastFor,
 } from '../hooks/toasts'
 
@@ -80,6 +80,15 @@ describe('deployment toasts', () => {
     const waiting: Deployment = { ...deploying, target: 'prod', status: 'awaiting_approval', phase: 'awaiting_approval' }
     expect(deploymentToastFor(null, waiting)).toBe('Swarm2 deploy acme/app → prod awaiting approval')
     expect(deploymentToastFor(null, deploying)).toBeNull()
+  })
+
+  test('an Autopilot CI wait is waiting for tests: no toast, even when the feed sends awaiting_approval', () => {
+    const ciWait: Deployment = { ...deploying, target: 'prod', status: 'awaiting_approval', phase: 'waiting_for_tests', reason: 'autopilot_awaiting_ci' }
+    expect(deploymentPhase(ciWait)).toBe('waiting_for_tests')
+    expect(deploymentToastFor(null, ciWait)).toBeNull()
+    expect(deploymentToastFor(null, { ...ciWait, phase: 'awaiting_approval' })).toBeNull()
+    expect(deploymentToastFor(null, { ...ciWait, phase: null })).toBeNull()
+    expect(deploymentToastFor(null, { ...ciWait, phase: 'awaiting_approval', reason: null })).toBe('Swarm2 deploy acme/app → prod awaiting approval')
   })
 
   test('intermediate phases do not toast; a missing phase is derived from the status', () => {

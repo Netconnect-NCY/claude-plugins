@@ -57,8 +57,13 @@ export function toastFor(prevKey: string | undefined, run: Run): string | null {
 /** Deployment phases worth a toast when a deployment reaches them. */
 export const DEPLOYMENT_TOAST_PHASES = new Set(['done', 'failed', 'awaiting_approval'])
 
-/** The phase the server sends, or the one its status maps to (as the server's deploymentPhase does). */
+/** An Autopilot deploy waiting for CI: awaiting_approval, but not for a person (the feed counts it as waiting_for_tests). */
+export const isCiWait = (deployment: Pick<Deployment, 'status' | 'reason'>): boolean =>
+  deployment.status === 'awaiting_approval' && (deployment.reason ?? '').startsWith('autopilot_awaiting_ci')
+
+/** The phase the server sends, or the one its status maps to (as the server's deploymentPhase does). A CI wait is never an approval. */
 export function deploymentPhase(deployment: Deployment): string {
+  if (isCiWait(deployment)) return 'waiting_for_tests'
   if (deployment.phase) return deployment.phase
   if (deployment.status === 'succeeded') return 'done'
   if (deployment.status === 'failed' || deployment.status === 'cancelled') return 'failed'

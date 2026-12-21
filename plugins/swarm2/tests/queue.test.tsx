@@ -172,4 +172,5 @@ test('parseQueue bounds repos and entries and counts the rest; statuses read as 
   expect(queueStatus({ status: 'waiting_quota', status_reason: null }).word).toBe('waiting for quota')
   expect(queueStatus({ status: 'verifying', status_reason: null }).word).toBe('verifying')
   expect(queueStatus({ status: 'awaiting_owner', status_reason: null }).word).toBe('awaiting approval')
+  expect(queueStatus({ status: 'awaiting_owner', status_reason: 'autopilot_awaiting_ci' }).word).toBe('waiting for tests')
 })

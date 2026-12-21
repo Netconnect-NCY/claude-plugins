@@ -223,11 +223,12 @@ export function inFlight(r: Pick<Run, 'lifecycle'>): boolean {
   return l !== undefined && IN_FLIGHT.has(l.stage)
 }
 
-/** "deploys: 1 running · 2 awaiting approval · 1 queued" for CAPACITY; null when none (or an older server). */
+/** "deploys: 1 running · 2 awaiting approval · 1 waiting for tests · 1 queued" for CAPACITY; null when none (or an older server).
+ * A missing or malformed count is 0; waiting_for_tests (Autopilot waiting for CI) is not an approval. */
 export function deploySummaryText(value: unknown): string | null {
   const v = record(value)
   const n = (x: unknown) => (typeof x === 'number' && Number.isInteger(x) && x > 0 ? x : 0)
   const parts = [n(v?.running) ? `${n(v?.running)} running` : '', n(v?.awaiting_approval) ? `${n(v?.awaiting_approval)} awaiting approval` : '',
-    n(v?.queued) ? `${n(v?.queued)} queued` : ''].filter(Boolean)
+    n(v?.waiting_for_tests) ? `${n(v?.waiting_for_tests)} waiting for tests` : '', n(v?.queued) ? `${n(v?.queued)} queued` : ''].filter(Boolean)
   return parts.length ? `deploys: ${parts.join(' · ')}` : null
 }

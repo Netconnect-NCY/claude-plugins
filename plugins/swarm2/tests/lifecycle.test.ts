@@ -74,6 +74,19 @@ test('the capacity deploy summary: running, awaiting approval and queued; nothin
   expect(deploySummaryText({ running: -3, awaiting_approval: 'x' })).toBeNull()
 })
 
+test('the capacity deploy summary counts Autopilot CI waits as waiting for tests, apart from real approvals', () => {
+  expect(deploySummaryText({ running: 0, awaiting_approval: 0, waiting_for_tests: 2, queued: 0 })).toBe('deploys: 2 waiting for tests')
+  expect(deploySummaryText({ running: 1, awaiting_approval: 1, waiting_for_tests: 2, queued: 1 }))
+    .toBe('deploys: 1 running · 1 awaiting approval · 2 waiting for tests · 1 queued')
+  expect(deploySummaryText({ running: 0, awaiting_approval: 0, waiting_for_tests: 0, queued: 0 })).toBeNull()
+})
+
+test('a missing or malformed deploy count reads as 0 in the capacity summary', () => {
+  expect(deploySummaryText({ running: 1, awaiting_approval: 1 })).toBe('deploys: 1 running · 1 awaiting approval')
+  expect(deploySummaryText({ running: 0, awaiting_approval: 0, waiting_for_tests: 'x', queued: 0 })).toBeNull()
+  expect(deploySummaryText({ running: 0, awaiting_approval: 0, waiting_for_tests: -1, queued: 0 })).toBeNull()
+})
+
 const A = 'a'.repeat(40), B = 'b'.repeat(40)
 const deployWith = (release: Record<string, unknown> | undefined, over: Record<string, unknown> = {}) => ({ deploy: parseDeploy({ target: 'prod',
   status: 'succeeded', provider: 'bunnyshell', observed: false, started_at: null, finished_at: null, revision: A, reason: null, pipeline_url: null,
