@@ -1,6 +1,6 @@
 # Changelog
 
-## 0.6.392
+## 0.6.393
 
 - Adds the AI working contract (exact-path plan format, acceptance per area, supervision loop, recovery playbook by failure code) as `docs/AI-WORKING-CONTRACT.md`; the packaged skill picks it up once the canonical `skills/working-with-swarm2/` tree carries it.
 - The pane's NEEDS YOU section and attention toasts show an item's level (`[decide]`, `[review]`, `[ambient]`) and colour it by level (decide red/🔴, review yellow/🟡, ambient plain/🔵); items without a level keep the kind-based colour.
@@ -12,6 +12,7 @@
 - Documents how verification reports the affected tier, baseline failures and adaptive admission in the AI working contract and adds verification panels to the placement dashboard.
 - Client session coordination: the working-with-swarm2 skill now says a client attaching to a project reads the other live sessions and their plans/claims in the attach result, warns the user about overlaps, and never acts on another live session's plan or next action unless the user explicitly asks to take over.
 - The pane shows `waiting: cluster CPU pressure` for a queued run held by the cluster's node CPU pressure, and the CI resources line adds the node CPU pressure (max and average); both are omitted when the metrics are missing, and "(0% throttled)" now reads "(throttled (own limit))".
+- Codex native sessions now follow Agent Protocol v1 in the working-with-swarm2 skill: discovery-first, agent event cursor, report and question gates before publication or merge, and receipt-verified replies, with older servers kept on the existing run and event reads.
 - Collaboration sessions: `swarm_session_*`, `swarm_sessions_list` and `swarm_supervise*` make advisory organisation-wide soft leases (see docs/COLLABORATION.md); the guide and the working-with-swarm2 skill describe them, and `swarm_task_submit` / `swarm_run_resume` accept `supervise: true` to list overlapping leases as advisory `conflicts`.
 - Swarm2 read tools (swarm_open_project, swarm_run_get, swarm_task_get, swarm_attention_list and swarm_plan_get) accept `view: "summary"` for a short overview; the plugin's capture reminder still reads the default full view, so its durable IDs are unchanged.
 - Documents the `pending_confirmation` outcome and the `swarm_confirmation_retry` tool (params and outcomes) in `docs/TOOLS.md` and the working-with-swarm2 skill: an unanswered owner prompt applies nothing and only an explicit Yes applies it; a timed-out production deployment or target change prompt is retried with `swarm_confirmation_retry` instead of the web page.
