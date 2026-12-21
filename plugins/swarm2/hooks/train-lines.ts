@@ -22,6 +22,27 @@ const RESULT: Record<string, string> = { green: '✓', flaky_green: '✓ (flaky)
 /** "train_requeue_cap" → "requeue cap". */
 const reasonText = (r: string) => r.replace(/^train_/, '').replace(/_/g, ' ')
 
+interface Left { pr: number | null; reason: string }
+/** The batch's members that left it (the feed's current.evicted); null when an older server omits it. */
+const lefts = (v: unknown): Left[] | null => Array.isArray(v)
+  ? v.map(record).flatMap(e => e && str(e.reason) ? [{ pr: prs([e.pr])[0] ?? null, reason: str(e.reason)! }] : []) : null
+
+/** "5 evicted: member ineligible ×5 (#2162, #2163); batch red ×1 (#2164)": grouped by reason, in the order they first left. */
+function leftText(evicted: Left[]): string {
+  const groups = new Map<string, { count: number; prs: number[] }>()
+  for (const e of evicted) {
+    const g = groups.get(e.reason) ?? { count: 0, prs: [] }
+    g.count++
+    if (e.pr !== null) g.prs.push(e.pr)
+    groups.set(e.reason, g)
+  }
+  return `${evicted.length} evicted: ${[...groups].map(([reason, g]) => `${reasonText(reason)} ×${g.count}${prList(g.prs)}`).join('; ')}`
+}
+
+/** The batch's members: the PR list as before, or with the feed's evicted list " · 3 of 8 (#…) · 5 evicted: …". */
+const roster = (members: number[], evicted: Left[] | null) => evicted === null ? prList(members)
+  : ` · ${members.length} of ${members.length + evicted.length}${prList(members)}${evicted.length ? ` · ${leftText(evicted)}` : ''}`
+
 function ciText(ci: Record<string, unknown> | null, now: number): string | null {
   if (!ci) return null
   const status = str(ci.status)
@@ -57,22 +78,25 @@ export function trainLines(detail: unknown, now = Date.now()): TrainLine[] | nul
   if (cur) {
     const phase = str(cur.phase)
     const members = prs(cur.members)
+    const evicted = lefts(cur.evicted)
     const id = (str(cur.batch_id) ?? '').slice(0, 8)
     let text: string
-    if (phase === 'merging') text = `merging batch ${id}${prList(members)}`
-    else if (phase === 'done' || phase === 'held') text = `${phase === 'held' ? 'held' : 'deploying'} batch ${id}${prList(members)}`
+    if (phase === 'merging') text = `merging batch ${id}${roster(members, evicted)}`
+    else if (phase === 'done' || phase === 'held') text = `${phase === 'held' ? 'held' : 'deploying'} batch ${id}${roster(members, evicted)}`
     else {
       const ci = ciText(record(cur.ci), now)
-      text = ci?.startsWith('CI queued') ? `sealed, ${ci} · batch ${id}${prList(members)}`
-        : `${phase === 'main_check' ? 'checking main for' : 'building'} batch ${id} · ${plural(members.length, 'member')}${prList(members)}${ci ? ` · ${ci}` : ''}`
+      text = ci?.startsWith('CI queued') ? `sealed, ${ci} · batch ${id}${roster(members, evicted)}`
+        : `${phase === 'main_check' ? 'checking main for' : 'building'} batch ${id}${evicted === null ? ` · ${plural(members.length, 'member')}${prList(members)}` : roster(members, evicted)}${ci ? ` · ${ci}` : ''}`
     }
     lines.push({ text, color: 'magenta' })
   }
 
-  // L3: the waiting cohort.
+  // L3: the waiting cohort. Per-PR mode with no batch in flight has no seal to wait for: the changes are finishing.
   const waiting = prs(d.waiting_prs)
   const seals = time(d.seals_at)
-  if (waiting.length || seals !== null) {
+  if (d.merge_mode === 'per_pr' && !cur) {
+    if (waiting.length) lines.push({ text: `${waiting.length} finishing per PR${prList(waiting)}`, color: undefined })
+  } else if (waiting.length || seals !== null) {
     let text = `${waiting.length} waiting${prList(waiting)}`
     if (d.release_requested === true) text += ' · releasing now'
     else if (seals !== null) text += ` · next seals in ${Math.max(0, Math.ceil((seals - now) / 60_000))}m (or at ${plural(batchMax, 'change')})`

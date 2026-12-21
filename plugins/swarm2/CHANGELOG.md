@@ -1,6 +1,6 @@
 # Changelog
 
-## 0.6.393
+## 0.6.394
 
 - Adds the AI working contract (exact-path plan format, acceptance per area, supervision loop, recovery playbook by failure code) as `docs/AI-WORKING-CONTRACT.md`; the packaged skill picks it up once the canonical `skills/working-with-swarm2/` tree carries it.
 - The pane's NEEDS YOU section and attention toasts show an item's level (`[decide]`, `[review]`, `[ambient]`) and colour it by level (decide red/🔴, review yellow/🟡, ambient plain/🔵); items without a level keep the kind-based colour.
@@ -64,6 +64,7 @@
 - The pane's plans section shows a `background` marker on a background task and the waiting reason of a plan or task, after its status.
 - The pane's plans section marks an urgent task with `⚡ urgent` after its status.
 - Toasts show their severity: a coloured symbol and the project's short name lead the text (🟢 ok 10 s, 🔵 info 8 s, 🟡 warning 20 s, 🔴 problem 30 s), classified by `severityOf(kind, status)` in `hooks/toasts.ts`. The ok, warning and problem durations are plugin settings (`toast_ok_ms`, `toast_warn_ms`, `toast_problem_ms`). Hovering holds a toast; clicking removes it.
+- The Swarm2 pane's merge-train lines name only the members still in a batch: evicted members are counted out ("3 of 8") and their reasons listed, and per-PR mode says the waiting changes are finishing instead of waiting for a seal.
 - Verified-in-production loop: runs and tasks expose the evaluated verify contract verdict (verified_live); owner-only settings, default off, with fix-forward and urgent-lane rollback only when production is affected.
 
 ## 0.6.4

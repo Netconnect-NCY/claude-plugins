@@ -43,3 +43,38 @@ test('an older server without detail, or a malformed one, yields null (the heade
   const t = texts({ ...base, last: null, current: null, waiting_prs: [], seals_at: null, today: { batches: 0, merged: 0, red: 0, median_minutes: null } })!
   expect(t).toEqual(['🚂 train · batched (max 5, seals after 10 min, starts when idle)'])
 })
+
+const left = (pr: number, reason: string) => ({ pr, reason })
+const five = [left(2162, 'member_ineligible'), left(2163, 'member_ineligible'), left(2165, 'member_ineligible'), left(2167, 'member_ineligible'), left(2169, 'member_ineligible')]
+const withEvicted = (phase: string, members: number[], evicted: { pr: number; reason: string }[], ci = base.current.ci) =>
+  ({ ...base, current: { ...base.current, phase, members, evicted, ci } })
+
+test('evicted members are counted out of the batch: the roster says how many of the batch remain, and why the rest left', () => {
+  expect(texts(withEvicted('merging', [2160, 2161, 2166], five))![1])
+    .toBe('merging batch fb4cad02 · 3 of 8 (#2160, #2161, #2166) · 5 evicted: member ineligible ×5 (#2162, #2163, #2165, #2167, #2169)')
+  expect(texts({ ...withEvicted('done', [2160, 2161, 2166], five) })![1])
+    .toBe('deploying batch fb4cad02 · 3 of 8 (#2160, #2161, #2166) · 5 evicted: member ineligible ×5 (#2162, #2163, #2165, #2167, #2169)')
+  expect(texts({ ...withEvicted('held', [2160, 2161, 2166], five) })![1]).toStartWith('held batch fb4cad02 · 3 of 8 (#2160')
+})
+
+test('building and sealed batches show the same roster; reasons group with their count, underscores read as spaces', () => {
+  const evicted = [left(2162, 'batch_red'), left(2163, 'conflict'), left(2165, 'batch_red')]
+  expect(texts(withEvicted('verifying', [866, 869, 870], evicted))![1])
+    .toBe('building batch fb4cad02 · 3 of 6 (#866, #869, #870) · 3 evicted: batch red ×2 (#2162, #2165); conflict ×1 (#2163) · CI 6/16 shards 2m10s')
+  const queued = { ...base.current, ci: { ...base.current.ci, status: 'queued', started_at: null, dispatched_at: at(1) } }
+  expect(texts(withEvicted('verifying', [866, 869, 870], [left(2162, 'conflict')], queued.ci))![1])
+    .toBe('sealed, CI queued (waiting for pod slots 1m) · batch fb4cad02 · 3 of 4 (#866, #869, #870) · 1 evicted: conflict ×1 (#2162)')
+})
+
+test('a batch that lost nobody still says how many it has; an older server without evicted keeps today\'s text', () => {
+  expect(texts(withEvicted('merging', [866, 869, 870], []))![1]).toBe('merging batch fb4cad02 · 3 of 3 (#866, #869, #870)')
+  expect(texts(base)![1]).toBe('building batch fb4cad02 · 3 members (#866, #869, #870) · CI 6/16 shards 2m10s')
+  expect(texts({ ...base, current: { ...base.current, phase: 'merging', evicted: 'x' } })![1]).toBe('merging batch fb4cad02 (#866, #869, #870)')
+})
+
+test('per-PR mode with no batch in flight: the waiting changes are finishing per PR, not waiting for a seal', () => {
+  const t = texts({ ...base, merge_mode: 'per_pr', current: null, held: [] })!
+  expect(t[0]).toStartWith('🚂 train · per PR (switched off, finishing) · last batch')
+  expect(t[1]).toBe('2 finishing per PR (#868, #872)')
+  expect(t).toHaveLength(3)
+})
