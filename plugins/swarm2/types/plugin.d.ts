@@ -283,6 +283,8 @@ export type Deployment = {
   reason_text?: string
   replaced_live_at?: string
   main_ahead?: { count: number; pr_numbers: number[] }
+  /** The merge-train batch that shipped this revision with its live members (at most 10); absent for other merges and on older servers. */
+  train?: { batch_id_short: string; pr_number?: number; members: { pr_number: number; title: string }[] }
 }
 
 export type Message = {

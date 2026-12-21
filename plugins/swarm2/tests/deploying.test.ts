@@ -74,3 +74,31 @@ test('the pane shows waiting for tests; only a real approval shows awaiting appr
   expect(ci?.word).toBe('waiting for tests')
   expect(deployingLine(ci!)).toContain('waiting for tests')
 })
+
+test('a single-PR deploy without a train reads exactly as before', () => {
+  const [view] = deployingNow([dep({ typical_ms: 5 * MIN })], NOW)
+  expect(view!.train).toBeNull()
+  expect(deployingLine(view!)).toBe('swarm2-mcp #849 → prod rolling out 3m · typical 5m')
+})
+
+test('a train deploy names its batch and members after the line', () => {
+  const train = { batch_id_short: 'a1b2c3d4', members: [{ pr_number: 101, title: 'Fix login' }, { pr_number: 102, title: 'Add export' }] }
+  const [view] = deployingNow([dep({ train, train_members: 2 })], NOW)
+  expect(view!.train).toBe('train a1b2c3d4 · 2 PRs: #101 Fix login, #102 Add export')
+  expect(deployingLine(view!)).toBe('swarm2-mcp #849 → prod rolling out 3m · train a1b2c3d4 · 2 PRs: #101 Fix login, #102 Add export')
+})
+
+test('a train with many PRs names three and counts the rest; long titles are cut', () => {
+  const members = [
+    { pr_number: 201, title: 'A title that runs well past the thirty character limit' },
+    { pr_number: 202, title: '' },
+    { pr_number: 203, title: 'Third' },
+    { pr_number: 204, title: 'Fourth' },
+    { pr_number: 205, title: 'Fifth' },
+  ]
+  const [view] = deployingNow([dep({ train: { batch_id_short: 'e5f6a7b8', members }, train_members: 7 })], NOW)
+  expect(view!.train).toBe('train e5f6a7b8 · 7 PRs: #201 A title that runs well past t…, #202, #203 Third, +2 more')
+  expect(deployingLine(view!)).toContain(' · train e5f6a7b8 · 7 PRs: ')
+  const [one] = deployingNow([dep({ train: { batch_id_short: 'c9d0e1f2', members: [{ pr_number: 301, title: 'Solo' }] }, train_members: 1 })], NOW)
+  expect(one!.train).toBe('train c9d0e1f2 · 1 PR: #301 Solo')
+})
