@@ -16,6 +16,7 @@ import { plans } from './sections/plans'
 import { queue } from './sections/queue'
 import { runs } from './sections/runs'
 import { ship } from './sections/ship'
+import { team } from './sections/team'
 
 export type Section = (d: PaneInput, rows: number) => Line[]
 
@@ -23,6 +24,7 @@ export type Section = (d: PaneInput, rows: number) => Line[]
 export const SECTIONS: readonly { id: string; priority: number; build: Section }[] = [
   { id: 'accounts', priority: 1, build: accounts },
   { id: 'runs', priority: 0, build: runs },
+  { id: 'team', priority: 2, build: team },
   { id: 'plans', priority: 2, build: plans },
   { id: 'orchestrator', priority: 3, build: orchestrator },
   { id: 'ai-supervisor', priority: 3, build: aiSupervisor },

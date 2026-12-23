@@ -9,10 +9,12 @@ import { SHOWN_MESSAGES, type PaneInput } from '../input'
 import { duration, stagesText } from '../speed'
 import { clock, money, short, tokens } from '../text'
 import { supervisorLine } from './supervisor'
+import { teamNames } from './team'
 
 /** Other people's runs, one line each. */
 export function others(d: PaneInput, rows = Infinity): Line[] {
-  const list = d.feed.others
+  const inTeam = teamNames(d.feed, d.now)
+  const list = d.feed.others.filter(o => !inTeam.has(o.name.trim().toLowerCase()))
   if (list.length === 0) return []
   const entries = list.map((o): Line[] => [{ spans: [
     span(`${o.name} `), span(o.active_runs ? d.spin : '·', { color: STATES.working.tone }),

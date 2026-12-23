@@ -101,7 +101,7 @@ export const LEGEND: readonly LegendEntry[] = [
   { topic: 'account ●', meaning: `green healthy · yellow cooling/degraded/usage ≥${USAGE_WARN_PCT}% · red exhausted/invalid (re-link) · plain unknown` },
   { topic: 'usage', meaning: `blue time to reset · yellow ≥${USAGE_WARN_PCT}% · red ≥${USAGE_CRITICAL_PCT}% · green ✓ just reset` },
   { topic: 'colour', meaning: `magenta spinner working now · yellow ${STATES.waiting.glyph}/${STATES.queued.glyph} waiting by itself · cyan ${STATES.shipping.glyph} on its way to main, headings · green ${STATES.done.glyph} done` },
-  { topic: 'colour', meaning: `red ${STATES.failed.glyph} failed or ${STATES.needsYou.glyph} needs your decision · dim details, idle, cancelled, replaced` },
+  { topic: 'colour', meaning: `red ${STATES.failed.glyph} failed or ${STATES.needsYou.glyph} needs your decision · dim details, idle, cancelled, replaced · TEAM: ${STATES.working.glyph} running, ${STATES.waiting.glyph} waiting (not running), idle` },
   { topic: 'badges', meaning: `${BADGES.urgent.label} urgent task · ${BADGES.try.label} 2/3 another attempt in the same run · ${BADGES.restarted.label} continues an earlier run` },
   { topic: 'env badge', meaning: 'PROD default · DEV green · others yellow' },
 ]

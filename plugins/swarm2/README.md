@@ -162,7 +162,11 @@ The pane polls `GET <baseUrl>/me/control` with `Authorization: Bearer <statusTok
   Provider, model and effort appear only where `swarm_run_get` would show them to you; the queue never carries account labels,
   billing or costs. Nothing is drawn when no repository has an unfinished run, nor from a server without the `queue` field; a
   malformed queue is ignored.
-- **OTHERS:** other visible activity.
+- **TEAM:** for project owners, one line per other member of your projects: name, `2 running, 1 waiting` (spinner for running, `⏸` for
+  waiting, never mixed) or `idle`, their repos (`+N more`), and `active 5 min ago` / `active 3 h ago` / `active 12 days ago` / `no
+  activity recorded`. The heading counts who is working (`TEAM  1 working of 4`). Drawn after MY REPOS; absent on older servers and for
+  non-owners; a malformed or future-dated person is skipped. A person shown here is not repeated in OTHERS.
+- **OTHERS:** other visible activity (people in projects you are not a member of).
 - **DELIVERY (0.6.2):** active and recent deployments, newest first, at most 10 rows and a `+N more` line. The heading is a
   one-line summary: `DELIVERY · 24 h: 10 live · 2 skipped · 0 failed · median merge→live 4m · main ahead of prod: 1 (#850)`
   (`prod = main` when nothing merged since the live revision; the median and the main-ahead part only when the server sends what
@@ -317,7 +321,7 @@ The pane body is a fixed number of rows (`bodyRows`) and is laid out against tha
 1. **Header**: the environment badge with a roll-up (`2 need you · 1 running · 1 waiting for quota · 1 deploying`, or `idle`). When
    the feed is older than 30 s the header adds `⚠ stale 1m`; the warnings (local edits ON, the feed's error) follow.
 2. **NEEDS YOU** (with the top blocker): never cut, whatever the budget. A link in an item wraps instead of being cut.
-3. **Sections**, most important first when rows are short: MY REPOS (runs), MY ACCOUNTS and ORG POOL, the queue, delivery
+3. **Sections**, most important first when rows are short: MY REPOS (runs), TEAM, MY ACCOUNTS and ORG POOL, the queue, delivery
    (ship), CI, then the smaller ones (other people's runs, speed, messages, capacity). Each takes a line budget and, when it gets
    less than it wants, is cut at the end with a dim `+N more` line. With 40 rows or more a blank row separates the sections;
    sections that do not fit at all are counted in a final `+N more sections` line.
