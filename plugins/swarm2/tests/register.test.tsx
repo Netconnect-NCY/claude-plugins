@@ -282,7 +282,7 @@ test('a run waiting for paths shows the blocking run and says it starts by itsel
   await command($, 'swarm2')
   const ui = await $.ui.mount({ ...PANE, surface: 'terminal' })
   await has(ui, /waiting for paths/)
-  await has(ui, /Waiting for paths src\/auth\/\*\* held by run 0b1c2d3e; it starts automatically, do not resubmit/)
+  await has(ui, /waits for files used by run 0b1c2d3e \(src\/auth\/\*\*\); it starts automatically, do not resubmit/)
   expect(await ui.find({ type: 'Text', text: /^\s*waiting_for_paths$/ })).toBeUndefined()
   await ui.unmount()
 })
@@ -293,7 +293,7 @@ test('an older server without waiting_for_paths still shows a queued waiting run
   await $.session.start({ cwd: '/', surface: 'terminal', isInteractive: true })
   await command($, 'swarm2')
   const ui = await $.ui.mount({ ...PANE, surface: 'terminal' })
-  await has(ui, /Waiting for paths held by another run; it starts automatically/)
+  await has(ui, /waits for files used by another run; it starts automatically/)
   await ui.unmount()
 })
 

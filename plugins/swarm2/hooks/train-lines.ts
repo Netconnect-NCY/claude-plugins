@@ -2,8 +2,10 @@
 // Project.train.detail (docs/contracts/control-feed.d.ts TrainDetail). Pure: the feed value is untrusted, anything malformed yields
 // null and the pane falls back to the one-line summary on the header (as for an older server without the field).
 import { elapsed } from './ci'
+import { STATES, type Tone } from './pane/legend'
 
-export type TrainLineColor = 'cyan' | 'red' | 'yellow' | 'magenta' | 'green' | undefined
+/** Colours from the pane's one table (pane/legend.ts STATES): the train is on its way to main (cyan), held red, notices yellow. */
+export type TrainLineColor = Tone | undefined
 export interface TrainLine { text: string; color: TrainLineColor; dim?: boolean }
 
 const record = (v: unknown) => v !== null && typeof v === 'object' && !Array.isArray(v) ? v as Record<string, unknown> : null
@@ -71,7 +73,7 @@ export function trainLines(detail: unknown, now = Date.now()): TrainLine[] | nul
     const merged = result === 'green' || result === 'flaky_green'
     l1 += ` · last batch ${RESULT[result] ?? result} ${plural(size, 'change')}${merged ? ' merged' : ''}${at !== null ? ` ${hhmm(at)}` : ''}`
   }
-  lines.push({ text: l1, color: 'cyan' })
+  lines.push({ text: l1, color: STATES.shipping.tone })
 
   // L2: the batch in flight.
   const cur = record(d.current)
@@ -88,7 +90,7 @@ export function trainLines(detail: unknown, now = Date.now()): TrainLine[] | nul
       text = ci?.startsWith('CI queued') ? `sealed, ${ci} · batch ${id}${roster(members, evicted)}`
         : `${phase === 'main_check' ? 'checking main for' : 'building'} batch ${id}${evicted === null ? ` · ${plural(members.length, 'member')}${prList(members)}` : roster(members, evicted)}${ci ? ` · ${ci}` : ''}`
     }
-    lines.push({ text, color: 'magenta' })
+    lines.push({ text, color: STATES.shipping.tone })
   }
 
   // L3: the waiting cohort. Per-PR mode with no batch in flight has no seal to wait for: the changes are finishing.
@@ -103,17 +105,21 @@ export function trainLines(detail: unknown, now = Date.now()): TrainLine[] | nul
     lines.push({ text, color: undefined })
   }
 
+  // An urgent merge hold keeping the train waiting, when the feed names its PR (an older or current server may omit it).
+  const hold = prs([d.urgent_hold_pr])[0]
+  if (hold !== undefined) lines.push({ text: `waits for urgent #${hold}`, color: STATES.waiting.tone })
+
   for (const h of (Array.isArray(d.held) ? d.held : []).map(record)) {
     if (!h) continue
     const sha = str(h.sha)
-    lines.push({ text: `held: ${str(h.branch) ?? 'main'} red${sha ? ` at ${sha.slice(0, 7)}` : ''} (release with swarm_train_release)`, color: 'red' })
+    lines.push({ text: `held: ${str(h.branch) ?? 'main'} red${sha ? ` at ${sha.slice(0, 7)}` : ''} (release with swarm_train_release)`, color: STATES.failed.tone })
   }
 
   const evicted = (Array.isArray(d.evicted_hour) ? d.evicted_hour : []).map(record)
     .flatMap(e => e && str(e.reason) && num(e.count) ? [{ reason: reasonText(str(e.reason)!), count: num(e.count)! }] : [])
   if (evicted.length) {
     const total = evicted.reduce((a, e) => a + e.count, 0)
-    lines.push({ text: `evicted last hour: ${total} (${evicted.map(e => `${e.reason} ${e.count}`).join(', ')})`, color: 'yellow' })
+    lines.push({ text: `evicted last hour: ${total} (${evicted.map(e => `${e.reason} ${e.count}`).join(', ')})`, color: STATES.attention.tone })
   }
 
   const batches = num(today.batches) ?? 0

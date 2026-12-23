@@ -33,7 +33,7 @@ import { moving } from './delivery'
 import { parseDeploy, parseLifecycle } from './lifecycle'
 import { statusLineText } from './deploying'
 import { settingsStatusParts } from './settings'
-import { paint } from './pane/legend'
+import { paint, paintBg } from './pane/legend'
 import { preparePane } from './pane/input'
 import { DEFAULT_PANE_MODE, parsePaneCommand, type PaneMode } from './pane/mode'
 import { layoutPane } from './pane/layout'
@@ -47,7 +47,7 @@ import {
 } from './toasts'
 
 /** Keep equal to .claude-plugin/plugin.json `version` (a test checks it); shown in the pane's footer. */
-export const PLUGIN_VERSION = '0.6.396'
+export const PLUGIN_VERSION = '0.6.397'
 
 /** PROD for the production host; custom servers show their configured host. */
 export function environmentLabel(base: string): { name: string; host: string } {
@@ -671,8 +671,8 @@ export const register: Register = (on, options) => {
     }
     const keyOf = (t: Toggle) => (t.kind === 'ci' ? 'ci:toggle' : t.kind === 'legend' ? 'legend:toggle' : t.kind === 'mode' ? 'mode:toggle' : `settings:${t.repo}`)
     // an unstyled span is plain text in its line, a styled one a Text of its own
-    const draw = (s: Span) => (s.color || s.dim || s.bold || s.semibold
-      ? <Text color={paint(s.color)} dimColor={s.dim} weight={s.bold ? 'bold' : s.semibold ? 'semibold' : undefined}>{s.text}</Text>
+    const draw = (s: Span) => (s.color || s.backgroundColor || s.dim || s.bold || s.semibold
+      ? <Text color={paint(s.color)} backgroundColor={paintBg(s.backgroundColor)} dimColor={s.dim} weight={s.bold ? 'bold' : s.semibold ? 'semibold' : undefined}>{s.text}</Text>
       : s.text)
     const drawLine = (l: Line) => {
       if (l.button) {
@@ -688,7 +688,7 @@ export const register: Register = (on, options) => {
       const wrap = l.wrap ? 'wrap' : 'truncate-end'
       const only = l.spans.length === 1 ? l.spans[0] : undefined
       if (only) {
-        return <Text wrap={wrap} color={paint(only.color ?? l.color)} dimColor={l.dim === true || only.dim === true}
+        return <Text wrap={wrap} color={paint(only.color ?? l.color)} backgroundColor={paintBg(only.backgroundColor)} dimColor={l.dim === true || only.dim === true}
           weight={only.bold || l.bold ? 'bold' : only.semibold ? 'semibold' : undefined}>{only.text}</Text>
       }
       return <Text wrap={wrap} color={paint(l.color)} dimColor={l.dim === true} weight={l.bold ? 'bold' : undefined}>{l.spans.map(draw)}</Text>

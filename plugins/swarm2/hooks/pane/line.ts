@@ -1,11 +1,13 @@
 // What a pane section produces: lines of coloured spans, drawn by register.tsx. Sections are pure functions of the feed, a
 // line budget and the clock, so their output is tested as text.
-import type { Tone } from './legend'
+import { STATES, type Background, type Tone } from './legend'
 import { endsWithUrl, fitLine, moreText } from './format'
 
 export interface Span {
   text: string
   color?: Tone | undefined
+  /** a filled background (the urgent badge); NO_COLOR draws none, the text stays */
+  backgroundColor?: Background | undefined
   dim?: boolean
   bold?: boolean
   semibold?: boolean
@@ -72,7 +74,7 @@ export function clientText(client: unknown): string | null {
 
 /** A section heading: bold cyan, with a dim remark. */
 export const heading = (title: string, extra?: string): Line =>
-  ({ spans: [{ text: title }, ...(extra ? [{ text: ` ${extra}`, dim: true }] : [])], bold: true, color: 'cyan' })
+  ({ spans: [{ text: title }, ...(extra ? [{ text: ` ${extra}`, dim: true }] : [])], bold: true, color: STATES.shipping.tone })
 
 /** The dim "+N more" line closing a truncated section. */
 export const moreLine = (n: number, indent = ''): Line => ({ spans: [{ text: `${indent}${moreText(n)}`, dim: true }] })
@@ -95,8 +97,8 @@ export interface Entry {
 /**
  * The lines of a section within `rows` rows. The section's entries have one or more lines each; when they do not all fit, whole
  * entries are dropped from the end (those of the highest rank first) and "+N more" closes the section, counted within `rows`.
- * `extra` is how many entries the feed itself left out already. Never empty when there are entries: if not even the first fits,
- * its first lines are shown and every entry is counted as more.
+ * `extra` is how many entries the feed itself left out already. Never empty when there are entries: if not even the first
+ * of the lowest rank fits, its first lines are shown and every entry is counted as more.
  */
 export function within(entries: readonly (Entry | Line[])[], rows: number, cols: number, extra = 0, indent = ''): Line[] {
   const list = entries.map((e): Entry => (Array.isArray(e) ? { lines: e } : e as Entry))
@@ -120,7 +122,7 @@ function within_(list: Entry[], rows: number, cols: number, extra: number, inden
     used += cost(e.lines)
   }
   if (keep.size === 0) {
-    const first = list[0]?.lines ?? []
+    const first = order[0]?.e.lines ?? []
     const out: Line[] = []
     let room = Math.max(0, rows - 1)
     for (const l of first) {

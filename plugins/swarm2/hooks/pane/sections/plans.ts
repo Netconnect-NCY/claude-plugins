@@ -3,6 +3,7 @@ import type { PlanTask } from '../../../types'
 import { queueTitle } from '../../queue'
 import { line, moreLine, span, type Line } from '../line'
 import type { PaneInput } from '../input'
+import { badgeSpans } from '../badges'
 import { two } from '../text'
 
 /** More plans than this collapse to one count line. */
@@ -29,15 +30,14 @@ function planOf(t: PlanTask): { t: PlanTask; rank: number; word: string } | null
   return null
 }
 
-/** One plan: its status in words, the urgent or background mark when it has one, the waiting reason when it has one, then its title, dim. */
+/** One plan: the urgent badge in front when it has one, its status in words, the background mark when it has one, the waiting reason when it has one, then its title, dim. */
 export function planLine(t: PlanTask, word: string): Line {
   const title = queueTitle(t.title)
-  const urgent = t.priority === 'urgent' ? span(' · ⚡ urgent', { bold: true }) : null
   const background = t.priority === 'background' ? span(' · background') : null
   // a planner's reason is already in its status word, and input_required is the question itself; any other reason is shown as the server wrote it
   const said = t.state === 'planning' || t.state_reason === 'input_required'
   const reason = t.state_reason && !said ? span(` · ${t.state_reason}`) : null
-  return line(span('  '), span(word), ...[urgent, background, reason].filter(s => s !== null), span(title ? ` · “${title}”` : '', { dim: true }))
+  return line(span('  '), ...badgeSpans({ priority: t.priority, restarted: (t as { restarted?: unknown }).restarted }), span(word), ...[background, reason].filter(s => s !== null), span(title ? ` · “${title}”` : '', { dim: true }))
 }
 
 /** The plans of the feed, human-blocked first; more than six collapse to one count line; a short budget keeps what fits with "+N more". */

@@ -7,9 +7,13 @@ export const USAGE_WARN_PCT = 80
 /** Usage window share (percent used) at which the window text turns red. */
 export const USAGE_CRITICAL_PCT = 90
 
-export type Tone = 'green' | 'yellow' | 'red' | 'magenta' | 'blue' | 'cyan'
+export type Tone = 'green' | 'yellow' | 'red' | 'magenta' | 'blue' | 'cyan' | 'black'
 
-export type StateId = 'done' | 'failed' | 'working' | 'waiting' | 'queued' | 'attention' | 'info' | 'unknown'
+/** A span's filled background: only the urgent badge has one. */
+export type Background = 'orange'
+const BACKGROUNDS: Readonly<Record<Background, string>> = { orange: '#ff8700' }
+
+export type StateId = 'done' | 'failed' | 'working' | 'waiting' | 'queued' | 'attention' | 'needsYou' | 'shipping' | 'idle' | 'info' | 'unknown'
 
 export interface PaneState {
   readonly id: StateId
@@ -25,7 +29,10 @@ export const STATES: Readonly<Record<StateId, PaneState>> = {
   working: { id: 'working', glyph: '⠋', tone: 'magenta', word: 'running' },
   waiting: { id: 'waiting', glyph: '⏸', tone: 'yellow', word: 'waiting' },
   queued: { id: 'queued', glyph: '·', tone: 'yellow', word: 'queued' },
-  attention: { id: 'attention', glyph: '!', tone: 'yellow', word: 'needs you' },
+  attention: { id: 'attention', glyph: '!', tone: 'yellow', word: 'notice' },
+  needsYou: { id: 'needsYou', glyph: '!', tone: 'red', word: 'needs you' },
+  shipping: { id: 'shipping', glyph: '⇶', tone: 'cyan', word: 'on its way to main' },
+  idle: { id: 'idle', glyph: '·', tone: undefined, word: 'idle' },
   info: { id: 'info', glyph: '•', tone: undefined, word: 'info' },
   unknown: { id: 'unknown', glyph: '?', tone: undefined, word: 'unknown' },
 }
@@ -36,13 +43,19 @@ const WORKING = new Set(['running', 'executing', 'verifying', 'deploying', 'merg
 const WAITING = new Set(['waiting_quota', 'waiting_for_paths', 'waiting_for_dependency', 'waiting_for_capacity', 'awaiting_approval', 'cooling',
   'degraded', 'held', 'paused'])
 const QUEUED = new Set(['queued', 'pending'])
+const SHIPPING = new Set(['publishing', 'published', 'in_train', 'merging', 'pr_open', 'ci'])
+const NEEDS_YOU = new Set(['awaiting_approval', 'needs_attention', 'input_required', 'awaiting_confirmation', 'awaiting_owner'])
+const IDLE = new Set(['idle', 'cancelled', 'canceled', 'replaced', 'superseded'])
 
 /** The state a server status word stands for. */
 export function stateOf(status: string | null | undefined): PaneState {
   const s = (status ?? '').toLowerCase()
   if (DONE.has(s)) return STATES.done
   if (FAILED.has(s)) return STATES.failed
+  if (NEEDS_YOU.has(s)) return STATES.needsYou
+  if (SHIPPING.has(s)) return STATES.shipping
   if (WORKING.has(s)) return STATES.working
+  if (IDLE.has(s)) return STATES.idle
   if (WAITING.has(s) || s.startsWith('awaiting') || s.startsWith('waiting')) return STATES.waiting
   if (QUEUED.has(s)) return STATES.queued
   return s ? STATES.info : STATES.unknown
@@ -66,6 +79,19 @@ export function noColor(): boolean {
 /** The colour to draw: the tone itself, or none under NO_COLOR. */
 export const paint = (t: Tone | undefined): Tone | undefined => (noColor() ? undefined : t)
 
+/** The background to draw (a terminal colour), or none under NO_COLOR. */
+export const paintBg = (b: Background | undefined): string | undefined => (noColor() || !b ? undefined : BACKGROUNDS[b])
+
+export type BadgeId = 'urgent' | 'try' | 'restarted'
+export interface BadgeLook { readonly id: BadgeId; readonly label: string; readonly color: Tone; readonly background?: Background; readonly bold?: boolean }
+
+/** What kind of task it is, drawn before the task: only urgent is filled (dark text on orange). */
+export const BADGES: Readonly<Record<BadgeId, BadgeLook>> = {
+  urgent: { id: 'urgent', label: '⚡ URGENT', color: 'black', background: 'orange', bold: true },
+  try: { id: 'try', label: '↻ try', color: 'blue' },
+  restarted: { id: 'restarted', label: '↻ restarted', color: 'blue' },
+}
+
 export interface LegendEntry {
   readonly topic: string
   readonly meaning: string
@@ -74,9 +100,9 @@ export interface LegendEntry {
 export const LEGEND: readonly LegendEntry[] = [
   { topic: 'account ●', meaning: `green healthy · yellow cooling/degraded/usage ≥${USAGE_WARN_PCT}% · red exhausted/invalid (re-link) · plain unknown` },
   { topic: 'usage', meaning: `blue time to reset · yellow ≥${USAGE_WARN_PCT}% · red ≥${USAGE_CRITICAL_PCT}% · green ✓ just reset` },
-  { topic: 'work', meaning: `magenta spinner or ⚙×N running · ${STATES.waiting.glyph} waiting for AI quota` },
-  { topic: 'runs/CI/delivery', meaning: `green ${STATES.done.glyph} succeeded · red ${STATES.failed.glyph} failed/blocked · yellow queued/waiting · magenta running` },
-  { topic: 'cyan', meaning: "headings, or 'started next to another run'" },
+  { topic: 'colour', meaning: `magenta spinner working now · yellow ${STATES.waiting.glyph}/${STATES.queued.glyph} waiting by itself · cyan ${STATES.shipping.glyph} on its way to main, headings · green ${STATES.done.glyph} done` },
+  { topic: 'colour', meaning: `red ${STATES.failed.glyph} failed or ${STATES.needsYou.glyph} needs your decision · dim details, idle, cancelled, replaced` },
+  { topic: 'badges', meaning: `${BADGES.urgent.label} urgent task · ${BADGES.try.label} 2/3 another attempt in the same run · ${BADGES.restarted.label} continues an earlier run` },
   { topic: 'env badge', meaning: 'PROD default · DEV green · others yellow' },
 ]
 

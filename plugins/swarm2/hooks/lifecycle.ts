@@ -1,4 +1,5 @@
 import { elapsed } from './ci'
+import { STATES, type Tone } from './pane/legend'
 import type { LifecycleStage, Run, RunDeploy, RunLifecycle, RunMergeSteps } from '../types'
 
 // A run's whole lifecycle in the pane (the control feed's Run.lifecycle / Run.deploy, docs/contracts/control-feed.d.ts): one primary line
@@ -14,32 +15,34 @@ export const STAGES: readonly LifecycleStage[] = ['queued', 'waiting_for_paths',
 const DEPLOY_STATUSES: readonly RunDeploy['status'][] = ['queued', 'awaiting_approval', 'blocked', 'deploying', 'verifying', 'succeeded', 'failed',
   'cancelled', 'outcome_unknown', 'superseded']
 
-type Color = 'yellow' | 'magenta' | 'cyan' | 'green' | 'red' | undefined
+type Color = Tone | undefined
+// The colours come from the pane's one table (pane/legend.ts STATES).
+const WAIT = STATES.waiting.tone, WORK = STATES.working.tone, SHIP = STATES.shipping.tone, DONE = STATES.done.tone
 /** icon, label and colour of a stage: waits yellow, work magenta, delivery cyan, done green, failures red, cancelled plain. */
 const LOOK: Record<LifecycleStage, { icon: string; label: string; color: Color }> = {
-  queued: { icon: '⧗', label: 'queued', color: 'yellow' },
-  waiting_for_paths: { icon: '⧗', label: 'waiting for paths', color: 'yellow' },
-  waiting_for_dependency: { icon: '⧗', label: 'waiting for dependencies', color: 'yellow' },
-  waiting_quota: { icon: '⏸', label: 'waiting for quota', color: 'yellow' },
-  waiting_for_capacity: { icon: '⧗', label: 'waiting for capacity', color: 'yellow' },
-  awaiting_approval: { icon: '⏸', label: 'awaiting approval', color: 'yellow' },
-  starting: { icon: '◌', label: 'starting', color: 'magenta' },
-  coding: { icon: '⚙', label: 'coding', color: 'magenta' },
-  verifying: { icon: '◎', label: 'verifying', color: 'magenta' },
-  publishing: { icon: '⇪', label: 'publishing', color: 'cyan' },
-  ci: { icon: '⛭', label: 'CI', color: 'cyan' },
-  in_train: { icon: '⇶', label: 'in merge train', color: 'cyan' },
-  merging: { icon: '⤵', label: 'merging', color: 'cyan' },
-  merged: { icon: '✓', label: 'merged', color: 'green' },
-  deploy_queued: { icon: '⧗', label: 'deploy queued', color: 'yellow' },
-  deploy_awaiting_approval: { icon: '⏸', label: 'deploy awaiting approval', color: 'yellow' },
-  deploying: { icon: '⇡', label: 'deploying', color: 'magenta' },
-  deploy_verifying: { icon: '♥', label: 'health check', color: 'magenta' },
-  deployed: { icon: '✔', label: 'deployed', color: 'green' },
-  finished: { icon: '✓', label: 'finished', color: 'green' },
-  failed: { icon: '✗', label: 'failed', color: 'red' },
-  cancelled: { icon: '⊘', label: 'cancelled', color: undefined },
-  needs_attention: { icon: '!', label: 'needs attention', color: 'red' },
+  queued: { icon: '⧗', label: 'queued', color: WAIT },
+  waiting_for_paths: { icon: '⧗', label: 'waiting for paths', color: WAIT },
+  waiting_for_dependency: { icon: '⧗', label: 'waiting for dependencies', color: WAIT },
+  waiting_quota: { icon: '⏸', label: 'waiting for quota', color: WAIT },
+  waiting_for_capacity: { icon: '⧗', label: 'waiting for capacity', color: WAIT },
+  awaiting_approval: { icon: '⏸', label: 'awaiting approval', color: STATES.needsYou.tone },
+  starting: { icon: '◌', label: 'starting', color: WORK },
+  coding: { icon: '⚙', label: 'coding', color: WORK },
+  verifying: { icon: '◎', label: 'verifying', color: WORK },
+  publishing: { icon: '⇪', label: 'publishing', color: SHIP },
+  ci: { icon: '⛭', label: 'CI', color: SHIP },
+  in_train: { icon: '⇶', label: 'in merge train', color: SHIP },
+  merging: { icon: '⤵', label: 'merging', color: SHIP },
+  merged: { icon: '✓', label: 'merged', color: DONE },
+  deploy_queued: { icon: '⧗', label: 'deploy queued', color: WAIT },
+  deploy_awaiting_approval: { icon: '⏸', label: 'deploy awaiting approval', color: WAIT },
+  deploying: { icon: '⇡', label: 'deploying', color: WORK },
+  deploy_verifying: { icon: '♥', label: 'health check', color: WORK },
+  deployed: { icon: '✔', label: 'deployed', color: DONE },
+  finished: { icon: '✓', label: 'finished', color: DONE },
+  failed: { icon: '✗', label: 'failed', color: STATES.failed.tone },
+  cancelled: { icon: '⊘', label: 'cancelled', color: STATES.idle.tone },
+  needs_attention: { icon: '!', label: 'needs attention', color: STATES.needsYou.tone },
 }
 /** Stages of a finished run whose delivery is still moving (or waits for someone): listed first among the finished runs. */
 const IN_FLIGHT = new Set<LifecycleStage>(['publishing', 'ci', 'in_train', 'merging', 'deploy_queued', 'deploy_awaiting_approval', 'deploying',
@@ -166,7 +169,7 @@ export function releaseLines(r: { deploy?: RunDeploy }, now = Date.now()): Relea
   const observed = rel.observed_revision ? `observed ${rel.observed_revision.slice(0, 7)} ${OBSERVATION_TEXT[rel.observation]}` : `observed ${OBSERVATION_TEXT[rel.observation]}`
   const via = rel.observed_via ? `via ${VIA_TEXT[rel.observed_via]}` : rel.provider === 'external' ? 'health observation only' : null
   const checked = rel.checked_at ? `checked ${elapsed(now - Date.parse(rel.checked_at))} ago` : 'never checked'
-  const color: Color = rel.observation === 'exact' || rel.observation === 'contained' ? 'green' : rel.observation === 'different' || rel.observation === 'failed' || rel.observation === 'unknown' ? 'red' : 'yellow'
+  const color: Color = rel.observation === 'exact' || rel.observation === 'contained' ? DONE : rel.observation === 'different' || rel.observation === 'failed' || rel.observation === 'unknown' ? STATES.failed.tone : WAIT
   return {
     release: [`⎇ ${rel.target} via ${PROVIDER_TEXT[rel.provider]}`, `intended ${rel.intended_sha ? rel.intended_sha.slice(0, 7) : 'unknown'}`, observed, via, checked].filter(Boolean).join(' · '),
     health: `♥ health: ${rel.health ? `${rel.health}${rel.health_status !== null ? ` (HTTP ${rel.health_status})` : ''}` : 'no record'}`,
@@ -209,7 +212,7 @@ export function lifecycleLine(r: Pick<Run, 'lifecycle'>, now = Date.now()): Life
     const at = m.since ?? l.since
     const head = LOOK.merging // whatever the stage (ci, in_train, merged…), a merge sub-step is a merge step
     return { text: [`${head.icon} ${head.label}`, formatMergeSteps(m), at ? elapsed(now - Date.parse(at)) : null].filter(Boolean).join(' · '),
-      color: m.step === 'ci_failed' ? 'red' : head.color, next: l.next ?? null }
+      color: m.step === 'ci_failed' ? STATES.failed.tone : head.color, next: l.next ?? null }
   }
   const bar = progressBar(l.stage)
   const since = l.since ? elapsed(now - Date.parse(l.since)) : null

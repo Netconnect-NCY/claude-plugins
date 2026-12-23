@@ -1,4 +1,4 @@
-import type { ConflictRisk, Queue, QueueEntry, RepoQueue, WaitingForDependency, WaitingForPaths } from '../types'
+import type { ConflictRisk, Queue, QueueEntry, RepoQueue, TaskBadges, WaitingForDependency, WaitingForPaths } from '../types'
 
 export const QUEUE_MAX_REPOS = 10
 export const QUEUE_MAX_ENTRIES = 20
@@ -53,7 +53,7 @@ export function riskOf(value: unknown): { conflict_risk?: ConflictRisk } {
   return { conflict_risk: { score, band, reasons } }
 }
 
-function entry(value: unknown): QueueEntry | null {
+function entry(value: unknown): (QueueEntry & TaskBadges) | null {
   const v = record(value)
   if (!v) return null
   const run_id = text(v.run_id, 64)
@@ -64,6 +64,7 @@ function entry(value: unknown): QueueEntry | null {
     position: count(v.position), run_id, title: text(v.title, 120), status, status_reason: text(v.status_reason, 300),
     requester: text(v.requester, 120), mine: v.mine === true, provider: text(v.provider, 120), model: text(v.model, 120),
     effort: text(v.effort, 40), waiting_for_paths: paths(v.waiting_for_paths), ...dependenciesOf(v.waiting_for_dependency), retry_at: time(v.retry_at), since,
+    ...(v.priority === 'urgent' ? { priority: 'urgent' as const } : {}), ...(v.restarted === true ? { restarted: true as const } : {}),
   }
 }
 

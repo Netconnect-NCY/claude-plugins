@@ -1,6 +1,6 @@
 # Changelog
 
-## 0.6.396
+## 0.6.397
 
 - The pane shows a run's open agent questions under AGENT ASKS in NEEDS YOU and marks the run row, when the server's feed carries them; older servers show nothing new, and answers still go only through `swarm_run_reply` with the user's explicit reply.
 - Adds the AI working contract (exact-path plan format, acceptance per area, supervision loop, recovery playbook by failure code) as `docs/AI-WORKING-CONTRACT.md`; the packaged skill picks it up once the canonical `skills/working-with-swarm2/` tree carries it.
@@ -37,6 +37,8 @@
 - Finished but unmerged work is never discarded silently: cancel parks it (`parked_work`), resume keeps it, and discarding is owner-only and audited.
 - The pane shows Antigravity usage as attempts (24 h and 7 d), never a percent or remaining quota, for unmeasured accounts and next to the cooldown of cooling accounts.
 - The pane has a sanitised `name (label)` line for the client of a task or run (the version and other fields are never shown); rows show it once the feed carries the client.
+- The pane's colours now say what is happening (magenta working, yellow waiting with the reason in plain words, cyan on its
+  way to main, green done, red failed or your decision) and tasks carry `⚡ URGENT`, `↻ try 2/3` and `↻ restarted` badges.
 - The pane's settings footer shows each repo's train batch/wait and CI source.
 - The pane pins DEPLOYING NOW (deploys in progress and those that finished in the last ten minutes) at its top, the status line shows `deploying <repo> 3m` while a deploy is active, and a start toast announces when a deploy starts rolling out.
 - The pane now opens in full mode by default and remembers the chosen mode; `/swarm2 full` or `/swarm2 compact` switches it.

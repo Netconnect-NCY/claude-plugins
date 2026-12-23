@@ -1,5 +1,6 @@
 // DELIVERY ("ship"): one summary line, then one row per change on its way to production.
 import { STATES } from '../legend'
+import { urgentBadge } from '../badges'
 import { heading, span, within, type Line } from '../line'
 import type { LiveCounts, PaneInput } from '../input'
 import { formatDuration } from '../format'
@@ -20,7 +21,7 @@ function hotfixLines(deployments: readonly Deployment[]): Line[] {
     const stage = typeof hf.stage === 'string' && /^[a-z_]{1,32}$/.test(hf.stage) ? `stage ${hf.stage.replace(/_/g, ' ')}` : ''
     const toProd = formatDuration(typeof hf.time_to_prod_s === 'number' ? hf.time_to_prod_s * 1000 : NaN)
     const what = `HOTFIX${d.pr_number ? ` #${d.pr_number}` : ''}`
-    return [{ spans: [span([what, stage, toProd ? `to prod ${toProd}` : ''].filter(Boolean).join(' · '))] }]
+    return [{ spans: [...urgentBadge(), span([what, stage, toProd ? `to prod ${toProd}` : ''].filter(Boolean).join(' · '))] }]
   }).slice(0, HOTFIX_LINES)
 }
 

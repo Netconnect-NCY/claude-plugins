@@ -6,9 +6,9 @@ import type { PaneInput } from '../input'
 import type { Attention, Run } from '../../../types'
 import { short } from '../text'
 
-const kindTone = (kind: string) => (kind === 'notice' || kind === 'plugin_outdated' ? STATES.attention.tone : kind.endsWith('blocked') ? STATES.failed.tone : STATES.attention.tone)
-/** The item's colour: by its level when present (decide red, review yellow, ambient none), else by kind. */
-const toneOf = (n: Attention) => n.level === 'decide' ? STATES.failed.tone : n.level === 'review' ? STATES.attention.tone
+const kindTone = (kind: string) => (kind === 'notice' || kind === 'plugin_outdated' ? STATES.attention.tone : kind.endsWith('blocked') ? STATES.needsYou.tone : STATES.attention.tone)
+/** The item's colour from the pane's table: by its level when present (decide: needs you, red; review: a notice, yellow; ambient none), else by kind. */
+const toneOf = (n: Attention) => n.level === 'decide' ? STATES.needsYou.tone : n.level === 'review' ? STATES.attention.tone
   : n.level === 'ambient' ? STATES.info.tone : kindTone(n.kind)
 
 /** One open agent question of a run (Agent Protocol v1): its index, the agent's text and the attempt it belongs to. */
@@ -45,7 +45,7 @@ export function needsYou(d: PaneInput, _rows = Infinity): Line[] {
   if (d.blocker) {
     out.push(heading('TOP BLOCKER'))
     topBlockerLines(d.blocker, d.now).forEach((text, i) => {
-      out.push({ spans: [span(`${i === 0 ? '! ' : '  '}${text}`, { color: i === 0 ? STATES.failed.tone : undefined, dim: i === 1 })], wrap: true })
+      out.push({ spans: [span(`${i === 0 ? '! ' : '  '}${text}`, { color: i === 0 ? STATES.needsYou.tone : undefined, dim: i === 1 })], wrap: true })
     })
   }
   const asking = d.mine.map(r => ({ r, asks: agentAsks(r) })).filter(x => x.asks.length > 0)
@@ -56,7 +56,7 @@ export function needsYou(d: PaneInput, _rows = Infinity): Line[] {
       for (const a of asks) {
         if (shown === MAX_ASKS) break
         shown++
-        out.push({ spans: [span(`? ${r.repo} ${short(r.run_id)} asks #${a.index}: ${a.text}`, { color: STATES.attention.tone })], wrap: true })
+        out.push({ spans: [span(`? ${r.repo} ${short(r.run_id)} asks #${a.index}: ${a.text}`, { color: STATES.needsYou.tone })], wrap: true })
       }
     }
     const total = asking.reduce((n, x) => n + x.asks.length, 0)

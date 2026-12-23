@@ -338,7 +338,12 @@ picking a colour. With `NO_COLOR` set every colour is off and the marks and word
 - Account dot: green healthy; yellow cooling, degraded or a usage window at 80% or more; red exhausted or invalid (re-link);
   no colour when unknown.
 - Usage windows: blue time to reset; yellow at 80% or more; red at 90% or more; a green check when just reset.
-- Work: a magenta spinner or `⚙×N` means work is running; `⏸` means waiting for AI quota.
-- Run, CI and delivery rows: green succeeded, red failed or blocked, yellow queued or waiting, magenta running; cyan marks
-  headings or "started next to another run".
+- Colour says what is happening: magenta (spinner) working now; yellow (`⏸` or `·`) waiting by itself; cyan (`⇶`) on its
+  way to main (PR, train, merging), and headings; green (`✓`) done; red `✗` failed or `!` an owner decision is needed; dim
+  for details, idle, cancelled or replaced. Every waiting line says why: files used by run X, another task, a free place,
+  AI quota or your approval (only that one is red).
+- Badges say what kind of task it is, in front of the task: `⚡ URGENT` (dark text on orange, the only filled badge);
+  `↻ try 2/3` in blue from the second attempt in the same run (`↻ try 2` when the maximum is unknown); `↻ restarted` in blue
+  for a run that continues an earlier one (only when there is no try badge). Urgent runs come first in MY REPOS and are the
+  last dropped when rows are short; the queue keeps the server's order. An older server sends no badge fields: no badges.
 - Env badge: PROD in the default colour, DEV green, others yellow.

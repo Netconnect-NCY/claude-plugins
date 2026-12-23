@@ -1,33 +1,40 @@
 // The queue of each repo: unfinished runs in order, with what each waits for.
 import type { QueueEntry } from '../../../types'
 import { dependencyLine, queueRouting, queueStatus, queueTitle } from '../../queue'
-import { STATES } from '../legend'
+import { STATES, stateOf } from '../legend'
+import { badgeSpans, waitWhy } from '../badges'
 import { heading, span, within, type Line } from '../line'
 import type { PaneInput } from '../input'
-import { ago, clock, riskText, short } from '../text'
+import { ago, clock, riskText } from '../text'
 
 /** The mark of a queue that is cut: the repo's own entries past the shown ones, or the repos past the shown ones. */
 const partialBadge = span('partial', { bold: true, color: STATES.waiting.tone })
 
-/** One queue entry: position, status, who, title, requested routing, age; then what it waits for, dim. */
+/** One queue entry: position, state mark and word, badges, who, title, requested routing, age; then why it waits, in plain words. */
 export function queueLines(q: QueueEntry, now = Date.now()): Line[] {
   const s = queueStatus(q)
   const routing = queueRouting(q)
   const title = queueTitle(q.title)
-  const waits = q.waiting_for_paths
-    ? `waits for run ${short(q.waiting_for_paths.blocking_run_id)}${q.waiting_for_paths.blocking_pattern ? ` · ${q.waiting_for_paths.blocking_pattern}` : ''}${riskText(q.waiting_for_paths.conflict_risk, 'waits')}`
-    : q.status === 'waiting_quota' ? (q.retry_at ? `retries ${clock(q.retry_at)}` : 'automatic retry pending')
-    : q.status_reason === 'waiting_for_dependency' ? (dependencyLine(q.waiting_for_dependency) ?? 'waiting for its dependencies')
-    : q.status_reason && q.status_reason !== 'waiting_for_paths' ? q.status_reason : null
+  const why = waitWhy(q)
+  const state = why?.state ?? stateOf(q.status)
+  const detail = q.waiting_for_paths
+    ? `${q.waiting_for_paths.blocking_pattern ? ` · ${q.waiting_for_paths.blocking_pattern}` : ''}${riskText(q.waiting_for_paths.conflict_risk, 'waits')}`
+    : q.status === 'waiting_quota' ? ` · ${q.retry_at ? `retries ${clock(q.retry_at)}` : 'automatic retry pending'}`
+    : q.status_reason === 'waiting_for_dependency' ? ` · ${dependencyLine(q.waiting_for_dependency) ?? 'waiting for its dependencies'}`
+    : q.status_reason && q.status_reason !== 'waiting_for_paths' ? ` · ${q.status_reason}` : ''
+  // a plain queued entry's first line already says it waits for a free place; every other wait gets its own line, why first
+  const plain = why?.state.id === 'queued' && !detail
+  const waits = why && !plain ? span(`     ${why.text}${detail}`, { color: why.state.tone })
+    : detail ? span(`     ${detail.slice(3)}`, { dim: true }) : null
   return [
     { spans: [
       span('  '), span(String(q.position), { dim: true }), span(' '),
-      span(`${s.glyph} ${s.word}`, { color: q.status === 'queued' ? STATES.queued.tone : STATES.working.tone }),
-      span(' · '), q.mine ? span('you', { bold: true }) : span(q.requester ?? 'someone'),
+      span(`${s.glyph} ${s.word}`, { color: state.tone }),
+      span(' · '), ...badgeSpans(q), q.mine ? span('you', { bold: true }) : span(q.requester ?? 'someone'),
       span(title ? ` · “${title}”` : ''),
       span(`${routing ? ` · ${routing}` : ''} · ${ago(q.since, now)}`, { dim: true }),
     ] },
-    ...(waits ? [{ spans: [span(`     ${waits}`, { dim: true })] }] : []),
+    ...(waits ? [{ spans: [waits] }] : []),
   ]
 }
 
