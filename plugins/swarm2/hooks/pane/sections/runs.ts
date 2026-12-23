@@ -11,6 +11,7 @@ import { runCostText } from '../../cost'
 import { STATES, stateOf, type Tone } from '../legend'
 import { heading, rowsOf, span, within, type Entry, type Line, type Span } from '../line'
 import type { PaneInput } from '../input'
+import { agentAsks } from './needs-you'
 import { ago, outcome, phaseBar, riskText, short, waitingLine } from '../text'
 
 /** The rank of a repo with nothing running: the first thing cut. */
@@ -68,6 +69,8 @@ export function runDetail(r: Run, indent: string, d: PaneInput): Line[] {
   if (r.status !== 'queued' && r.parallel_risk) {
     out.push({ spans: [span(`${indent}  ↔ started next to another run${riskText(r.parallel_risk, 'parallel')}`, { color: 'cyan' })] })
   }
+  const asks = agentAsks(r)
+  if (asks.length > 0) out.push({ spans: [span(`${indent}  ? ${asks.length} open agent question${asks.length === 1 ? '' : 's'} · see NEEDS YOU`, { color: STATES.attention.tone })] })
   if (r.status_reason && !paths) out.push({ spans: [span(`${indent}  ${r.status_reason}`, { color: STATES.waiting.tone })] })
   if (r.pr_url) out.push({ spans: [span(`${indent}  ${r.pr_url}`, { dim: true })] })
   const ci = r.lifecycle ? null : ciLine(r, d.now)

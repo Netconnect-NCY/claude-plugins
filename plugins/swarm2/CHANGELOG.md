@@ -1,7 +1,8 @@
 # Changelog
 
-## 0.6.394
+## 0.6.395
 
+- The pane shows a run's open agent questions under AGENT ASKS in NEEDS YOU and marks the run row, when the server's feed carries them; older servers show nothing new, and answers still go only through `swarm_run_reply` with the user's explicit reply.
 - Adds the AI working contract (exact-path plan format, acceptance per area, supervision loop, recovery playbook by failure code) as `docs/AI-WORKING-CONTRACT.md`; the packaged skill picks it up once the canonical `skills/working-with-swarm2/` tree carries it.
 - The pane's NEEDS YOU section and attention toasts show an item's level (`[decide]`, `[review]`, `[ambient]`) and colour it by level (decide red/🔴, review yellow/🟡, ambient plain/🔵); items without a level keep the kind-based colour.
 - Stage statistics include the backlog janitor's counts: open findings by kind, findings opened and resolved, and actions by outcome.
