@@ -14,6 +14,8 @@ Unregistered repositories use their normal workflow unless registration is reque
 
 ## Operations
 
+- Size the work: Keep large related work in ONE task, or one plan with sub-plans; send separate tasks only for unrelated work, another repository, an urgent fix, or a part that must be live before the next one can start. Exact file names stay required and whole folders stay refused. Do not split work into many small tasks only because it is large or hard.
+
 ### Open and inspect
 
 - `swarm_projects` (no input): projects you are a member of.

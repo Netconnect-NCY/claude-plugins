@@ -93,6 +93,8 @@ Projects with the Task Engine switch on can hand planning to the server. You sen
 
 A plan ships ONE pull request, from its final integration, after every block is done: finished blocks are not merged or in production before that. Deliver urgent fixes as a separate direct run.
 
+**Task size.** Keep large related work in ONE task, or one plan with sub-plans; send separate tasks only for unrelated work, another repository, an urgent fix, or a part that must be live before the next one can start. Exact file names stay required and whole folders stay refused. One plan costs one full test round: only the run that produces the plan's final head runs the full suite; earlier blocks and intermediate integrations run their own acceptance command. Several direct runs to one project within an hour get a hint to use `swarm_plan_submit` instead.
+
 Plans are capped at 12 blocks, and blocks that can run in parallel never share paths.
 
 ### CI optimization

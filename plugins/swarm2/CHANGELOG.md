@@ -1,6 +1,6 @@
 # Changelog
 
-## 0.6.395
+## 0.6.396
 
 - The pane shows a run's open agent questions under AGENT ASKS in NEEDS YOU and marks the run row, when the server's feed carries them; older servers show nothing new, and answers still go only through `swarm_run_reply` with the user's explicit reply.
 - Adds the AI working contract (exact-path plan format, acceptance per area, supervision loop, recovery playbook by failure code) as `docs/AI-WORKING-CONTRACT.md`; the packaged skill picks it up once the canonical `skills/working-with-swarm2/` tree carries it.
