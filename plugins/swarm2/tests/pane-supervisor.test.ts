@@ -50,24 +50,24 @@ describe('supervisor checkpoint validation', () => {
 
 describe('the Supervisor line', () => {
   test('an observe checkpoint shows mode, last tick and decisions only', () => {
-    expect(lineOf(withSupervisor(CHECK))).toBe('Supervisor observe · last tick 07:54 · 3 decisions')
+    expect(lineOf(withSupervisor(CHECK))).toBe('Delivery rules observe · last tick 07:54 · 3 decisions')
   })
 
   test('a single decision is not pluralised', () => {
-    expect(lineOf(withSupervisor({ ...CHECK, decisions: 1 }))).toBe('Supervisor observe · last tick 07:54 · 1 decision')
+    expect(lineOf(withSupervisor({ ...CHECK, decisions: 1 }))).toBe('Delivery rules observe · last tick 07:54 · 1 decision')
   })
 
   test('act mode shows acted and failed, and failures are in a warning tone', () => {
     const act = { ...CHECK, mode: 'act', decisions: 4, acted: 1, failed: 0 }
-    expect(lineOf(withSupervisor(act))).toBe('Supervisor act · last tick 07:54 · 4 decisions · 1 acted · 0 failed')
+    expect(lineOf(withSupervisor(act))).toBe('Delivery rules act · last tick 07:54 · 4 decisions · 1 acted · 0 failed')
     const failing = supervisorLine(inputOf(withSupervisor({ ...act, failed: 2 }), { now: Date.parse(at) }))!.lines[0]!
-    expect(flat(failing)).toBe('Supervisor act · last tick 07:54 · 4 decisions · 1 acted · 2 failed')
+    expect(flat(failing)).toBe('Delivery rules act · last tick 07:54 · 4 decisions · 1 acted · 2 failed')
     expect(failing.color).toBe('yellow')
   })
 
   test('handler errors in observe mode are shown and warn', () => {
     const entry = supervisorLine(inputOf(withSupervisor({ ...CHECK, handlerErrors: 1 }), { now: Date.parse(at) }))!.lines[0]!
-    expect(flat(entry)).toBe('Supervisor observe · last tick 07:54 · 3 decisions · 1 handler error')
+    expect(flat(entry)).toBe('Delivery rules observe · last tick 07:54 · 3 decisions · 1 handler error')
     expect(entry.color).toBe('yellow')
   })
 
@@ -100,11 +100,11 @@ describe('the Supervisor line in CAPACITY & COST', () => {
     const texts = capacityTexts(withSupervisor(CHECK, { capacity: CAPACITY }))
     expect(texts[0]).toBe('CAPACITY & COST')
     expect(texts[1]).toBe('org 2/4 running')
-    expect(texts[2]).toBe('Supervisor observe · last tick 07:54 · 3 decisions')
+    expect(texts[2]).toBe('Delivery rules observe · last tick 07:54 · 3 decisions')
   })
 
   test('shown with a heading and no capacity block', () => {
-    expect(capacityTexts(withSupervisor(CHECK))).toEqual(['CAPACITY & COST', 'Supervisor observe · last tick 07:54 · 3 decisions'])
+    expect(capacityTexts(withSupervisor(CHECK))).toEqual(['CAPACITY & COST', 'Delivery rules observe · last tick 07:54 · 3 decisions'])
   })
 
   test('a malformed checkpoint leaves capacity() exactly as without one', () => {

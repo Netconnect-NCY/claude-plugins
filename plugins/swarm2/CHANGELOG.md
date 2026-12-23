@@ -1,6 +1,6 @@
 # Changelog
 
-## 0.6.397
+## 0.6.398
 
 - The pane shows a run's open agent questions under AGENT ASKS in NEEDS YOU and marks the run row, when the server's feed carries them; older servers show nothing new, and answers still go only through `swarm_run_reply` with the user's explicit reply.
 - Adds the AI working contract (exact-path plan format, acceptance per area, supervision loop, recovery playbook by failure code) as `docs/AI-WORKING-CONTRACT.md`; the packaged skill picks it up once the canonical `skills/working-with-swarm2/` tree carries it.
@@ -36,6 +36,11 @@
 - Documents the merge train's load-aware batching (adaptive settings, busy cap and window, grouping rules), its `swarm2_train_*` metrics and the merge-train Grafana dashboard in `docs/TRAIN.md` and `docs/OBSERVABILITY.md`.
 - Finished but unmerged work is never discarded silently: cancel parks it (`parked_work`), resume keeps it, and discarding is owner-only and audited.
 - The pane shows Antigravity usage as attempts (24 h and 7 d), never a percent or remaining quota, for unmeasured accounts and next to the cooldown of cooling accounts.
+- Two new pane sections, ORCHESTRATOR and AI SUPERVISOR, directly after the plans, show each agent's state in plain words
+  (working now with its duration, idle, stopped with the reason, not responding), today's counts and its three newest
+  actions; the text after the arrow says what became of an action (running, failed, succeeded, merged #N, live or not known
+  yet). They read the optional `projects[].agents` feed field; an older server shows neither section, and malformed or
+  future-stamped data drops only its line. The rule-based supervisor line under CAPACITY & COST is now called "Delivery rules".
 - The pane has a sanitised `name (label)` line for the client of a task or run (the version and other fields are never shown); rows show it once the feed carries the client.
 - The pane's colours now say what is happening (magenta working, yellow waiting with the reason in plain words, cyan on its
   way to main, green done, red failed or your decision) and tasks carry `⚡ URGENT`, `↻ try 2/3` and `↻ restarted` badges.

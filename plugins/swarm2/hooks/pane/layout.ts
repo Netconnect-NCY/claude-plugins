@@ -5,6 +5,7 @@ import { header } from './header'
 import type { PaneInput } from './input'
 import { blank, fitSpans, rowsOf, type Line } from './line'
 import { moreText } from './format'
+import { aiSupervisor, orchestrator } from './sections/agents'
 import { accounts } from './sections/accounts'
 import { ci } from './sections/ci'
 import { cluster } from './sections/cluster'
@@ -23,6 +24,8 @@ export const SECTIONS: readonly { id: string; priority: number; build: Section }
   { id: 'accounts', priority: 1, build: accounts },
   { id: 'runs', priority: 0, build: runs },
   { id: 'plans', priority: 2, build: plans },
+  { id: 'orchestrator', priority: 3, build: orchestrator },
+  { id: 'ai-supervisor', priority: 3, build: aiSupervisor },
   { id: 'queue', priority: 2, build: queue },
   { id: 'others', priority: 5, build: others },
   { id: 'ship', priority: 3, build: ship },

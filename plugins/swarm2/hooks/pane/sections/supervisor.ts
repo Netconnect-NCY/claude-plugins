@@ -41,7 +41,7 @@ export function supervisorCheckpoint(raw: unknown, now = Date.now()): Supervisor
 export function supervisorLine(d: PaneInput): Entry | null {
   const s = supervisorCheckpoint((d.feed as Feed & { supervisor?: unknown }).supervisor, d.now)
   if (!s) return null
-  const parts = [`Supervisor ${s.mode}`, `last tick ${clock(s.at)}`, `${s.decisions} decision${s.decisions === 1 ? '' : 's'}`]
+  const parts = [`Delivery rules ${s.mode}`, `last tick ${clock(s.at)}`, `${s.decisions} decision${s.decisions === 1 ? '' : 's'}`]
   if (s.mode === 'act' || s.acted) parts.push(`${s.acted} acted`)
   if (s.mode === 'act' || s.failed) parts.push(`${s.failed} failed`)
   if (s.handlerErrors) parts.push(`${s.handlerErrors} handler error${s.handlerErrors === 1 ? '' : 's'}`)

@@ -347,3 +347,10 @@ picking a colour. With `NO_COLOR` set every colour is off and the marks and word
   for a run that continues an earlier one (only when there is no try badge). Urgent runs come first in MY REPOS and are the
   last dropped when rows are short; the queue keeps the server's order. An older server sends no badge fields: no badges.
 - Env badge: PROD in the default colour, DEV green, others yellow.
+
+### Orchestrator and AI supervisor in the pane
+
+The pane shows two sections after the plans: ORCHESTRATOR and AI SUPERVISOR. Each shows whether the agent is working now, idle,
+stopped (with the reason) or not responding, today's counts, and its three newest actions with what became of them. With several
+projects there is one status line per repository. The sections are absent when the server sends no agent activity. The
+"Delivery rules" line under CAPACITY & COST is the separate rule-based delivery supervisor.
