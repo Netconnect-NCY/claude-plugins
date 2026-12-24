@@ -1,6 +1,6 @@
 # Changelog
 
-## 0.6.403
+## 0.6.404
 
 - The pane shows a run's open agent questions under AGENT ASKS in NEEDS YOU and marks the run row, when the server's feed carries them; older servers show nothing new, and answers still go only through `swarm_run_reply` with the user's explicit reply.
 - Adds the AI working contract (exact-path plan format, acceptance per area, supervision loop, recovery playbook by failure code) as `docs/AI-WORKING-CONTRACT.md`; the packaged skill picks it up once the canonical `skills/working-with-swarm2/` tree carries it.
@@ -77,6 +77,7 @@
 - The pane's plans section marks an urgent task with `⚡ urgent` after its status.
 - Toasts show their severity: a coloured symbol and the project's short name lead the text (🟢 ok 10 s, 🔵 info 8 s, 🟡 warning 20 s, 🔴 problem 30 s), classified by `severityOf(kind, status)` in `hooks/toasts.ts`. The ok, warning and problem durations are plugin settings (`toast_ok_ms`, `toast_warn_ms`, `toast_problem_ms`). Hovering holds a toast; clicking removes it.
 - The Swarm2 pane's merge-train lines name only the members still in a batch: evicted members are counted out ("3 of 8") and their reasons listed, and per-PR mode says the waiting changes are finishing instead of waiting for a seal.
+- The pane counts a run as running only while a worker is really on it, shows queued, waiting and stalled runs apart (an older server's uncovered runs as "status not reported"), and adds an UNRESOLVED WORK section with the exact total, ages, oldest and newest item, the full list link and the `swarm_unresolved_work` tool.
 - Verified-in-production loop: runs and tasks expose the evaluated verify contract verdict (verified_live); owner-only settings, default off, with fix-forward and urgent-lane rollback only when production is affected.
 
 ## 0.6.4

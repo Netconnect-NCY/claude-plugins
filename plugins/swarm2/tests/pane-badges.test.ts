@@ -184,15 +184,17 @@ test('a repo and its members never spin while every active run waits; one workin
   const head = (over: Record<string, unknown>, active = 1) => runs(inputOf(feedOf({
     runs: [run(1, over)], projects: [project('acme/app', { active_runs: active, members })] }))).slice(1, 3)
   const spin = inputOf(feedOf()).spin
-  for (const status of ['queued', 'waiting_quota', 'awaiting_approval']) {
+  for (const [status, words] of [['queued', '0 running · 1 queued'], ['waiting_quota', '0 running · 1 waiting for quota'], ['awaiting_approval', '0 running · 1 waiting for approval']] as const) {
     const lines = head({ status, phase: status })
     expect(colours(lines)).not.toContain('magenta')
     expect(texts(lines).join('')).not.toContain(spin)
-    expect(texts(lines)[0]).toContain('1 waiting')
+    expect(texts(lines)[0]).toContain(words)
   }
   expect(colours(head({}))).toContain('magenta')
-  // a run the feed does not list may be working
-  expect(texts(head({ status: 'queued', phase: 'queued' }, 2))[0]).toContain('2 running')
+  // a run the feed does not list may be working or not: nothing is claimed
+  const unknown = head({ status: 'queued', phase: 'queued' }, 2)
+  expect(texts(unknown)[0]).toContain('2 unfinished · status not reported')
+  expect(texts(unknown).join('')).not.toContain(spin)
 })
 
 test('MY REPOS: an urgent run in a later repo comes first and survives the shortest pane', () => {

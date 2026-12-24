@@ -1,7 +1,7 @@
 // Everything the pane's sections read, prepared once per draw from the feed and the pane's own state.
 import type { Account, CiOverview, Feed, PlanTask, Queue, Run } from '../../types'
 import type { TopBlocker } from '../top-blocker'
-import type { ControlSpeed } from '../../types'
+import type { ControlSpeed, Unresolved } from '../../types'
 import { delivering } from '../ci'
 import { clusterCpuPressure, parseCiOverview, type ClusterCpuPressure } from '../ci-overview'
 import { deliverySection, type DeliverySection } from '../delivery'
@@ -9,6 +9,7 @@ import { inFlight } from '../lifecycle'
 import { parseQueue } from '../queue'
 import { outdatedLatest } from '../toasts'
 import { parseSpeed } from './speed'
+import { parseUnresolved } from './unresolved'
 import { isActive } from './text'
 
 /** Finished runs listed besides the ones still moving. */
@@ -57,6 +58,8 @@ export interface PaneInput {
   delivery: DeliverySection | null
   /** the control feed's merged-PR counters; absent on an older server */
   live?: LiveCounts
+  /** the unresolved work in numbers; absent when the server did not report it */
+  unresolved?: Unresolved
 }
 
 export const isPool = (a: Account): boolean => a.owner.startsWith('pool')
@@ -113,5 +116,6 @@ export function preparePane(f: Feed, c: PaneContext): PaneInput {
     delivery: f.deployments.length > 0 ? deliverySection(f.deployments, c.now) : null,
     // not in the Feed type yet: read off the raw feed, validated here
     live: parseLive((f as Feed & { live?: unknown }).live),
+    unresolved: parseUnresolved(f.unresolved),
   }
 }

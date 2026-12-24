@@ -29,16 +29,18 @@ import { parseCiOverview } from './ci-overview'
 import { parseQueue } from './queue'
 import { parseSpeed } from './pane/speed'
 import { planningPart } from './plans-status'
-import { moving } from './delivery'
 import { parseDeploy, parseLifecycle } from './lifecycle'
 import { statusLineText } from './deploying'
 import { settingsStatusParts } from './settings'
 import { paint, paintBg } from './pane/legend'
 import { preparePane } from './pane/input'
+import { animates } from './pane/activity'
+import { activityParts, feedActivity } from './pane/execution'
+import { parseUnresolved } from './pane/unresolved'
 import { DEFAULT_PANE_MODE, parsePaneCommand, type PaneMode } from './pane/mode'
 import { layoutPane } from './pane/layout'
 import type { Line, Span, Toggle } from './pane/line'
-import { isActive, short, windowLabel } from './pane/text'
+import { short, windowLabel } from './pane/text'
 import type { Attention, Deployment, Feed, Message, Run, WaitingForPaths } from '../types'
 import {
   accountKey, accountToastFor, attentionToasts, visibleAttention, outdatedLatest, deploymentKey, deploymentPhase, deploymentToastFor, deployStartToastFor, messageToasts, runKey,
@@ -47,7 +49,7 @@ import {
 } from './toasts'
 
 /** Keep equal to .claude-plugin/plugin.json `version` (a test checks it); shown in the pane's footer. */
-export const PLUGIN_VERSION = '0.6.403'
+export const PLUGIN_VERSION = '0.6.404'
 
 /** PROD for the production host; custom servers show their configured host. */
 export function environmentLabel(base: string): { name: string; host: string } {
@@ -290,31 +292,24 @@ function toastChanges($: EngineInterface, f: Feed, messagesKnown: boolean): void
 }
 
 function statusLine(f: Feed, env = '', local = false): string | undefined {
-  const waiting = f.runs.filter(r => r.status === 'waiting_quota').length
-  const active = f.runs.filter(r => isActive(r) && r.status !== 'waiting_quota').length + f.others.reduce((n, o) => n + o.active_runs, 0)
+  const activity = feedActivity(f)
   const deploying = statusLineText(f.deployments, Date.now())
   const tight = f.accounts
     .flatMap(a => a.windows.map(w => ({ a, w })))
     .filter(x => x.w.used_pct !== null)
     .sort((x, y) => (y.w.used_pct ?? 0) - (x.w.used_pct ?? 0))[0]
   const parts: string[] = []
-  if (active) parts.push(`${active} running`)
-  if (waiting) parts.push(`${waiting} waiting for quota`)
+  parts.push(...activityParts(activity))
   const planning = planningPart(f.tasks)
   if (planning) parts.push(planning)
   if (deploying) parts.push(deploying)
   if (f.attention.length) parts.push(`${f.attention.length} need you`)
-  if (tight && active) parts.push(`${tight.a.provider} ${windowLabel(tight.w)} ${Math.round(tight.w.used_pct ?? 0)}%`)
+  if (tight && activity.executing > 0) parts.push(`${tight.a.provider} ${windowLabel(tight.w)} ${Math.round(tight.w.used_pct ?? 0)}%`)
   if (local) parts.push('local edits ON')
   const autopilot = autopilotStatusPart(f.projects)
   if (autopilot) parts.push(autopilot)
   parts.push(...settingsStatusParts(f.projects))
   return parts.length ? `swarm2${env ? ` ${env}` : ''} · ${parts.join(' · ')}` : undefined
-}
-
-function anyActive(f: Feed): boolean {
-  return f.runs.some(r => isActive(r) && r.status !== 'waiting_quota') || f.others.some(o => o.active_runs > 0) || f.accounts.some(a => a.in_use > 0)
-    || f.deployments.some(moving)
 }
 
 function setSpinner($: EngineInterface, on: boolean): void {
@@ -469,6 +464,8 @@ async function pollOnce($: EngineInterface, configured: string, base: string, lo
       speed: parseSpeed(body.speed),
       // absent on older servers; anything malformed reads as null (no CI section)
       ci_overview: parseCiOverview(body.ci_overview),
+      // absent on older servers and when its read failed; anything malformed reads as absent (no section)
+      unresolved: parseUnresolved(body.unresolved),
       messages: statusBody ? (Array.isArray(statusBody.messages) ? statusBody.messages : []) : lastMessages,
       error: null, checkedAt,
     }
@@ -507,7 +504,7 @@ async function pollOnce($: EngineInterface, configured: string, base: string, lo
   topBlocker = nextTop
   await update($, feed, () => next)
   $.ui.status(statusLine(next, environmentLabel(base).name, await isLocalOn($)))
-  setSpinner($, anyActive(next))
+  setSpinner($, animates(next, Date.now()))
   return fresh ? 'ok' : 'transient'
 }
 

@@ -17,6 +17,7 @@ import { queue } from './sections/queue'
 import { runs } from './sections/runs'
 import { ship } from './sections/ship'
 import { team } from './sections/team'
+import { unresolved, unresolvedHeaderText } from './sections/unresolved'
 
 export type Section = (d: PaneInput, rows: number) => Line[]
 
@@ -24,6 +25,7 @@ export type Section = (d: PaneInput, rows: number) => Line[]
 export const SECTIONS: readonly { id: string; priority: number; build: Section }[] = [
   { id: 'accounts', priority: 1, build: accounts },
   { id: 'runs', priority: 0, build: runs },
+  { id: 'unresolved', priority: 2, build: unresolved },
   { id: 'team', priority: 2, build: team },
   { id: 'plans', priority: 2, build: plans },
   { id: 'orchestrator', priority: 3, build: orchestrator },
@@ -88,7 +90,9 @@ export function layoutPane(d: PaneInput): Line[] {
       left -= add
     }
   }
-  const body: Line[] = [...head, ...pinned, ...needs]
+  // the number of unresolved subjects is never lost: without room for its section the header says it (still one row)
+  const shownHead = omittedIds.includes('unresolved') ? header(d, unresolvedHeaderText(d)) : head
+  const body: Line[] = [...shownHead, ...pinned, ...needs]
   SECTIONS.forEach((s, i) => {
     if (grants[i]! === 0 && wanted[i]! > 0) return
     const lines = grants[i]! === wanted[i]! ? natural[i]! : s.build(d, grants[i]!)

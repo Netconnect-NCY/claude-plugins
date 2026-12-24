@@ -8,7 +8,8 @@ import { routingLine } from '../../routing'
 import { isDefaultSetting, parseSettings, settingLine } from '../../settings'
 import { trainLines } from '../../train-lines'
 import { runCostText } from '../../cost'
-import { STATES, stateOf, type PaneState, type Tone } from '../legend'
+import { activityParts, feedActivity, formerText, groupActivity, groupState, groupText, proven, type Activity } from '../execution'
+import { STATES, stateOf, type Tone } from '../legend'
 import { badgeSpans, isUrgent, markOf, urgentFirst, waitWhy } from '../badges'
 import { heading, rowsOf, span, within, type Entry, type Line, type Span } from '../line'
 import type { PaneInput } from '../input'
@@ -48,23 +49,39 @@ export function releaseBlock(r: Run, now: number): Line[] {
   ]
 }
 
-/** A run's state: why it waits when it waits (never the working tone), else its status. */
-const runState = (r: Run) => waitWhy(r)?.state ?? stateOf(r.status)
+/** What the feed says about the runs of the repo `r` belongs to; null without a project row or its counts. */
+const repoActivity = (r: Run, d: PaneInput): Activity | null => {
+  const p = (d.feed.projects ?? []).find(x => x.repo === r.repo)
+  return p ? proven(p) : null
+}
+
+/** A run's state: why it waits when it waits (never the working tone), else its status. A row recorded as running does not say
+ * whether a worker is alive, so it spins only when the repo's counts leave no doubt (or the server reports none). */
+function runState(r: Run, d: PaneInput) {
+  const state = waitWhy(r)?.state ?? stateOf(r.status)
+  if (state.id !== 'working') return state
+  const a = repoActivity(r, d)
+  if (!a || (a.executing > 0 && a.no_live_worker + a.post_processing === 0)) return state
+  if (a.executing > 0 || (a.no_live_worker > 0 && a.post_processing > 0)) return STATES.unknown
+  return a.no_live_worker > 0 ? STATES.attention : a.post_processing > 0 ? STATES.shipping : STATES.unknown
+}
 
 /** One active run under its repo: its state mark, badges, who started it, the phase bar, then why it waits, its lifecycle and workers. */
 export function runDetail(r: Run, indent: string, d: PaneInput): Line[] {
   const paths = waitingForPaths(r)
   const cost = runCostText(r)
   const why = waitWhy(r)
+  const state = runState(r, d)
   const out: Line[] = [{ spans: [
     span(indent),
-    markOf(runState(r), d.spin),
+    markOf(state, d.spin),
     span(' '),
     ...badgeSpans(r),
     span(`${r.mine ? 'you' : (r.requester ?? 'someone')} · ${phaseBar(r.phase, false)} ${r.phase === 'waiting_quota' ? 'waiting for quota' : paths ? 'waiting for paths' : r.phase}`),
     span(` ${short(r.run_id)}${r.started_at ? ` · ${ago(r.started_at, d.now)}` : ''}${r.provider ? ` · ${r.provider}` : ''}`
       + `${r.validation_tier ? ` · tests ${r.validation_tier}` : ''}${cost ? ` · ${cost}` : ''}`, { dim: true }),
   ] }]
+  if (state.id === 'attention') out.push({ spans: [span(`${indent}  no live worker`, { color: state.tone })] })
   if (why && !paths) out.push({ spans: [span(`${indent}  ${why.text}`, { color: why.state.tone })] })
   out.push(...lifecycleBlock(r, `${indent}  `, d.now, paths))
   if (r.status === 'waiting_quota' && !r.lifecycle) {
@@ -91,7 +108,7 @@ export function runDetail(r: Run, indent: string, d: PaneInput): Line[] {
 
 /** A run on a repo the project list does not name (or every run, from an older server): the repo heads it. */
 function runBlock(r: Run, d: PaneInput): Line[] {
-  return [{ spans: [markOf(runState(r), d.spin), span(' '), span(r.repo, { semibold: true })] }, ...runDetail(r, '  ', d)]
+  return [{ spans: [markOf(runState(r, d), d.spin), span(' '), span(r.repo, { semibold: true })] }, ...runDetail(r, '  ', d)]
 }
 
 /** The rank of an active run: an urgent one is kept the longest when the rows are short. */
@@ -114,25 +131,17 @@ function settingsLines(p: ProjectRow, d: PaneInput): Line[] {
   ]
 }
 
-/** The state that stands for `active` runs when all of them are known and wait (your approval first), else null: something may be
- * working. The feed's active_runs counts queued and waiting runs too, so the count alone never means work. */
-function allWaiting(known: readonly Run[], active: number): PaneState | null {
-  if (active === 0 || known.length < active) return null
-  const states = known.map(r => waitWhy(r)?.state)
-  if (states.some(s => s === undefined)) return null
-  return states.includes(STATES.needsYou) ? STATES.needsYou : STATES.waiting
-}
-
 function repoHead(p: ProjectRow, d: PaneInput): Line[] {
   const known = d.mine.filter(r => r.repo === p.repo)
-  const waits = allWaiting(known, p.active_runs)
+  const activity = groupActivity(p, known)
+  const state = groupState(activity)
   const train = trainLines(p.train?.detail, d.now)
   const autopilot = autopilotRowLabel(p)
   const out: Line[] = [{ spans: [
-    markOf(waits ?? (p.active_runs > 0 ? STATES.working : STATES.idle), d.spin),
+    markOf(state, d.spin),
     span(' '),
     span(p.repo, { semibold: true }),
-    span(` ${p.role} · ${p.active_runs > 0 ? `${p.active_runs} ${waits ? 'waiting' : 'running'}` : 'idle'}`, { dim: true }),
+    span(` ${p.role} · ${groupText(activity)}${formerText(p)}`, { dim: true }),
     ...(autopilot ? [span(` · ${autopilot}`, { color: STATES.waiting.tone })] : []),
     ...(p.train?.line && !train ? [span(` · ${p.train.line}`, { color: p.train.held ? STATES.failed.tone : STATES.shipping.tone })] : []),
   ] }]
@@ -142,11 +151,13 @@ function repoHead(p: ProjectRow, d: PaneInput): Line[] {
     const spans: Span[] = [span('    ')]
     p.members.forEach((m, i) => {
       if (i > 0) spans.push(span(' · ', { dim: true }))
-      const state = m.active_runs > 0 ? waits ?? allWaiting(known.filter(r => (m.you ? r.mine : r.requester === m.name)), m.active_runs) ?? STATES.working : null
-      if (state) spans.push(markOf(state, d.spin), span(' '))
-      spans.push(span(m.name, { color: state?.tone }))
+      // the runs this member requested, whoever maintains the project
+      const own = groupActivity(m, known.filter(r => (m.you ? r.mine : r.requester === m.name)))
+      const busy = m.active_runs > 0 ? groupState(own) : null
+      if (busy) spans.push(markOf(busy, d.spin), span(' '))
+      spans.push(span(m.name, { color: busy?.tone }))
       if (m.you) spans.push(span(' (you)', { bold: true }))
-      spans.push(span(` ${m.role}${m.branch_scope && m.branch_scope.length > 0 ? ` (${m.branch_scope.join(',')})` : ''}${m.active_runs > 1 ? ` ×${m.active_runs}` : ''}`, { dim: true }))
+      spans.push(span(` ${m.role}${m.branch_scope && m.branch_scope.length > 0 ? ` (${m.branch_scope.join(',')})` : ''}${m.active_runs > 1 ? ` ×${m.active_runs}` : ''}${own.executing > 0 && own.executing < m.active_runs ? ` (${own.executing} running)` : ''}`, { dim: true }))
     })
     if (p.more_members > 0) spans.push(span(`${p.members.length > 0 ? ' · ' : ''}+${p.more_members} more`, { dim: true }))
     if ((p.pending_invites ?? 0) > 0) spans.push(span(` · ${p.pending_invites} invite${p.pending_invites === 1 ? '' : 's'} pending`, { dim: true }))
@@ -175,10 +186,7 @@ export function runs(d: PaneInput, rows = Infinity): Line[] {
   const f = d.feed
   const projects = f.projects
   const listed = new Set((projects ?? []).map(p => p.repo))
-  const waiting = d.mine.filter(r => r.status === 'waiting_quota').length
-  const held = d.mine.filter(r => r.status !== 'waiting_quota' && waitWhy(r)).length
-  const executing = d.mine.length - waiting - held
-  const counts = [executing ? `${executing} running` : '', waiting ? `${waiting} waiting for quota` : '', held ? `${held} waiting` : ''].filter(Boolean).join(' · ')
+  const counts = activityParts(feedActivity(f), false).join(' · ')
   const extra = projects ? `${projects.length} repo${projects.length === 1 ? '' : 's'}${counts ? ` · ${counts}` : ''}` : (counts || 'idle')
   const entries: Entry[] = []
   // Urgent first across the whole section: runs of unlisted repos, then the repos, each group in the feed's own order.

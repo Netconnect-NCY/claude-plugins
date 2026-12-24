@@ -11,13 +11,13 @@ import { clock, money, short, tokens } from '../text'
 import { supervisorLine } from './supervisor'
 import { teamNames } from './team'
 
-/** Other people's runs, one line each. */
+/** Other people's runs, one line each. The feed says how many are unfinished, not whether they run, so nothing here spins. */
 export function others(d: PaneInput, rows = Infinity): Line[] {
   const inTeam = teamNames(d.feed, d.now)
   const list = d.feed.others.filter(o => !inTeam.has(o.name.trim().toLowerCase()))
   if (list.length === 0) return []
   const entries = list.map((o): Line[] => [{ spans: [
-    span(`${o.name} `), span(o.active_runs ? d.spin : '·', { color: STATES.working.tone }),
+    span(`${o.name} `), span(o.active_runs ? STATES.info.glyph : STATES.idle.glyph, { dim: true }),
     span(` ${o.active_runs} run${o.active_runs === 1 ? '' : 's'}`),
     span(Object.entries(o.models).map(([m, n]) => ` · ${m}×${n}`).join(''), { dim: true }),
   ] }])

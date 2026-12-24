@@ -210,14 +210,27 @@ export type RunRouting = {
   reasons: string[]
 }
 
-/** branch_scope: the branches the member may target (null = unrestricted; absent from older servers). */
-export type ProjectMember = { name: string; role: string; you: boolean; active_runs: number; branch_scope?: string[] | null }
+/** What unfinished runs are really doing. executing + queued + waiting_quota + waiting_approval + no_live_worker + post_processing =
+ * active_runs; queued_dependency and queued_paths are parts of queued. Read it with hooks/pane/execution.ts: a value that is malformed
+ * or does not add up counts as not reported, never as zero. */
+export type MemberExecution = {
+  executing: number; queued: number; queued_dependency: number; queued_paths: number; waiting_quota: number; waiting_approval: number
+  no_live_worker: number; post_processing: number
+}
+/** former_member_runs: unfinished runs whose requester is no longer a member (in no member's counts) */
+export type ProjectExecution = MemberExecution & { former_member_runs: number }
+
+/** execution: the unfinished runs this member requested; absent on older servers and when unknown.
+ * branch_scope: the branches the member may target (null = unrestricted; absent from older servers). */
+export type ProjectMember = { name: string; role: string; you: boolean; active_runs: number; execution?: MemberExecution; branch_scope?: string[] | null }
 export type PathConflictMode = 'wait' | 'auto' | 'parallel_rebase'
 
 /** members is capped (the viewer, active members and owners first); more_members counts the rest. role is the viewer's
  * (viewer | developer | maintainer | owner); capabilities their effective rights there, absent from servers before roles. */
 export type ProjectRow = {
   repo: string; role: string; capabilities?: string[]; active_runs: number; members: ProjectMember[]; more_members: number
+  /** what the active_runs (unfinished runs) are really doing; absent on older servers and when unknown */
+  execution?: ProjectExecution
   /** pending invites: a number only when the viewer owns the project; null or absent otherwise */
   pending_invites?: number | null
   /** Autopilot on (auto-merge + automatic prod deploy + controller repair_merge); absent on older servers (treat as off) */
@@ -467,6 +480,27 @@ export interface CiOverview {
   } | null
 }
 
+/** One end of the actionable unresolved work: ids and codes only. */
+export type UnresolvedSubject = { kind: 'attention' | 'change' | 'plan'; id: string; project_id: string; repo: string; state: string; since: string }
+/** All unresolved work the viewer may see, in numbers (docs/CONTROL_FEED.md "Unresolved work"). */
+export type Unresolved = {
+  /** unique subjects; needs_evidence_check is the part whose delivery only the full list settles */
+  total: number
+  needs_evidence_check: number
+  /** attention items that are not closed; several may belong to one subject */
+  raw_attention: number
+  by_age: { under_24h: number; '1_to_7d': number; '7_to_30d': number; over_30d: number }
+  by_project: { project_id: string; repo: string; total: number; raw_attention: number }[]
+  more_projects: number
+  oldest_actionable: UnresolvedSubject | null
+  newest_actionable: UnresolvedSubject | null
+  /** the numbers were read at or after this time */
+  as_of: string
+  partial: boolean
+  /** the full list */
+  url: string
+}
+
 export type Feed = {
   /** Which feed drew the runs: the control feed, the basic status feed, or none yet. */
   source: 'control' | 'status' | null
@@ -493,6 +527,8 @@ export type Feed = {
   ci_overview?: CiOverview | null
   /** Plans and tasks (control feed only); absent on older servers (treat as empty). */
   tasks?: PlanTask[]
+  /** Unresolved work in numbers (control feed only); absent on older servers, when its read failed and when malformed. */
+  unresolved?: Unresolved
   error: string | null
   checkedAt: string | null
 }
