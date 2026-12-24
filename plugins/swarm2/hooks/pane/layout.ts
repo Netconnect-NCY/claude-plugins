@@ -9,6 +9,7 @@ import { aiSupervisor, orchestrator } from './sections/agents'
 import { accounts } from './sections/accounts'
 import { ci } from './sections/ci'
 import { cluster } from './sections/cluster'
+import { conductor } from './sections/conductor'
 import { deployingPinned } from './sections/deploying'
 import { needsYou } from './sections/needs-you'
 import { capacity, messages, others, speed } from './sections/more'
@@ -33,6 +34,8 @@ export const SECTIONS: readonly { id: string; priority: number; build: Section }
   { id: 'queue', priority: 2, build: queue },
   { id: 'others', priority: 5, build: others },
   { id: 'ship', priority: 3, build: ship },
+  // advisory and small: served after runs, accounts, unresolved, team, plans, queue and ship
+  { id: 'conductor', priority: 4, build: conductor },
   { id: 'ci', priority: 4, build: ci },
   { id: 'cluster', priority: 4, build: cluster },
   { id: 'speed', priority: 6, build: speed },

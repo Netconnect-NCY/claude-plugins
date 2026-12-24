@@ -480,6 +480,9 @@ export interface CiOverview {
   } | null
 }
 
+/** Who holds the queue conductor lease of one project (docs/CONTROL_FEED.md "Queue conductor"); expires_at is rounded down to the minute. */
+export type QueueConductor = { project_id: string; repo: string; mode: 'advisory' | 'enforced'; label: string; holder: string; expires_at: string }
+
 /** One end of the actionable unresolved work: ids and codes only. */
 export type UnresolvedSubject = { kind: 'attention' | 'change' | 'plan'; id: string; project_id: string; repo: string; state: string; since: string }
 /** All unresolved work the viewer may see, in numbers (docs/CONTROL_FEED.md "Unresolved work"). */
@@ -529,6 +532,8 @@ export type Feed = {
   tasks?: PlanTask[]
   /** Unresolved work in numbers (control feed only); absent on older servers, when its read failed and when malformed. */
   unresolved?: Unresolved
+  /** Projects with a queue conductor holder (control feed only); absent when nobody holds a lease, when its read failed and on older servers. */
+  queue_conductors?: QueueConductor[]
   error: string | null
   checkedAt: string | null
 }

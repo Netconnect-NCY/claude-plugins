@@ -37,6 +37,7 @@ import { preparePane } from './pane/input'
 import { animates } from './pane/activity'
 import { activityParts, feedActivity } from './pane/execution'
 import { parseUnresolved } from './pane/unresolved'
+import { parseQueueConductors } from './pane/sections/conductor'
 import { DEFAULT_PANE_MODE, parsePaneCommand, type PaneMode } from './pane/mode'
 import { layoutPane } from './pane/layout'
 import type { Line, Span, Toggle } from './pane/line'
@@ -49,7 +50,7 @@ import {
 } from './toasts'
 
 /** Keep equal to .claude-plugin/plugin.json `version` (a test checks it); shown in the pane's footer. */
-export const PLUGIN_VERSION = '0.6.405'
+export const PLUGIN_VERSION = '0.6.406'
 
 /** PROD for the production host; custom servers show their configured host. */
 export function environmentLabel(base: string): { name: string; host: string } {
@@ -466,6 +467,8 @@ async function pollOnce($: EngineInterface, configured: string, base: string, lo
       ci_overview: parseCiOverview(body.ci_overview),
       // absent on older servers and when its read failed; anything malformed reads as absent (no section)
       unresolved: parseUnresolved(body.unresolved),
+      // absent on older servers, when nobody holds a lease and when its read failed; anything malformed reads as absent
+      queue_conductors: parseQueueConductors(body.queue_conductors),
       messages: statusBody ? (Array.isArray(statusBody.messages) ? statusBody.messages : []) : lastMessages,
       error: null, checkedAt,
     }

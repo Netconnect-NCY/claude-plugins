@@ -1,6 +1,6 @@
 # Changelog
 
-## 0.6.405
+## 0.6.406
 
 - The pane shows a run's open agent questions under AGENT ASKS in NEEDS YOU and marks the run row, when the server's feed carries them; older servers show nothing new, and answers still go only through `swarm_run_reply` with the user's explicit reply.
 - Adds the AI working contract (exact-path plan format, acceptance per area, supervision loop, recovery playbook by failure code) as `docs/AI-WORKING-CONTRACT.md`; the packaged skill picks it up once the canonical `skills/working-with-swarm2/` tree carries it.
@@ -57,6 +57,7 @@
 - The pane DELIVERY history shows one line per change (by PR, or merge SHA without a PR): its most decisive deployment, with superseded or duplicate rows folded into a "+N replaced" suffix.
 - Pane: a plans section lists the plans and tasks that wait for you first, then those planning, then those running (control feed `tasks`); the status line shows the planning count (`K planning`).
 - Tests: a regression test pins the pane footer's plugin version and "(latest vY)" notice.
+- Pane: a QUEUE CONDUCTOR section shows which client holds the queue conductor lease of each project, with the holder and the time left; nothing is drawn without a holder.
 - The pane is laid out against its row budget: a header roll-up with a stale marker, NEEDS YOU never cut, sections cut with "+N more", and a pinned footer with each active repo's conflict mode, autopilot, auto-merge, merge mode and plan_only, the update time, plugin version and the legend (documented in the README; `NO_COLOR` is honoured).
 - Pane: the plans section collapses more than six plans to one count line (`N plans · K planning · M waiting for you`) and cuts a short budget with `+N more`; a Cluster line shows the feed's nodes, pods and CPU requested, flagged `pods full, CPU idle` when a node is full on pods while its CPU is idle.
 - The Swarm2 pane settles every finished deploy (superseded, outcome unknown, skipped) with a mark instead of the running spinner: a superseded row reads "superseded by" or "already live via" the newer deploy, and older rows of a change collapse once its newer deploy is live.

@@ -1,5 +1,5 @@
 // Everything the pane's sections read, prepared once per draw from the feed and the pane's own state.
-import type { Account, CiOverview, Feed, PlanTask, Queue, Run } from '../../types'
+import type { Account, CiOverview, Feed, PlanTask, Queue, QueueConductor, Run } from '../../types'
 import type { TopBlocker } from '../top-blocker'
 import type { ControlSpeed, Unresolved } from '../../types'
 import { delivering } from '../ci'
@@ -10,6 +10,7 @@ import { parseQueue } from '../queue'
 import { outdatedLatest } from '../toasts'
 import { parseSpeed } from './speed'
 import { parseUnresolved } from './unresolved'
+import { parseQueueConductors } from './sections/conductor'
 import { isActive } from './text'
 
 /** Finished runs listed besides the ones still moving. */
@@ -60,6 +61,8 @@ export interface PaneInput {
   live?: LiveCounts
   /** the unresolved work in numbers; absent when the server did not report it */
   unresolved?: Unresolved
+  /** the queue conductor holders; absent on an older server and when none is held */
+  queueConductors?: QueueConductor[]
 }
 
 export const isPool = (a: Account): boolean => a.owner.startsWith('pool')
@@ -117,5 +120,6 @@ export function preparePane(f: Feed, c: PaneContext): PaneInput {
     // not in the Feed type yet: read off the raw feed, validated here
     live: parseLive((f as Feed & { live?: unknown }).live),
     unresolved: parseUnresolved(f.unresolved),
+    queueConductors: parseQueueConductors(f.queue_conductors),
   }
 }
