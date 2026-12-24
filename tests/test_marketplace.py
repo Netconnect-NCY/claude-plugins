@@ -2,7 +2,10 @@
 
 import importlib.util
 import json
+import re
 import shutil
+import subprocess
+import sys
 import tempfile
 import unittest
 from pathlib import Path
@@ -373,6 +376,85 @@ class MarketplaceTests(unittest.TestCase):
         self.assertNotIn("mcpServers", manifest)
         self.assertTrue((package / ".mcp.json").is_file())
         self.assertEqual(CHECK.validate(self.root), [])
+
+
+class CheckerCommandTests(unittest.TestCase):
+    def test_root_may_be_given_as_an_argument_or_option(self):
+        script = str(ROOT / "scripts/check_marketplace.py")
+        for arguments in ([], ["."], ["--root", "."]):
+            with self.subTest(arguments=arguments):
+                result = subprocess.run([sys.executable, script, *arguments], cwd=ROOT, capture_output=True, text=True)
+                self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+
+
+class SshFleetSetupGuideTests(unittest.TestCase):
+    """The documented SSH-Fleet setup contract follows the marketplace files."""
+
+    GUIDES = ("README.md", "plugins/ssh-fleet-connect/README.md")
+    SKILL = "plugins/netconnect/skills/setup/SKILL.md"
+    NAMES = ("ssh-fleet", "ssh-fleet-connect")
+
+    def section(self, path, heading):
+        text = (ROOT / path).read_text(encoding="utf-8")
+        self.assertIn(f"\n## {heading}\n", text, path)
+        return text.split(f"\n## {heading}\n", 1)[1].split("\n## ", 1)[0]
+
+    def guides(self):
+        for path in self.GUIDES:
+            yield path, self.section(path, "SSH-Fleet quick start")
+        yield self.SKILL, self.section(self.SKILL, "SSH-Fleet setup and verification")
+
+    def catalog(self, client):
+        document = json.loads((ROOT / CHECK.CATALOGS[client][1]).read_text())
+        names = {entry["name"] for entry in document["plugins"]}
+        self.assertLessEqual(set(self.NAMES), names)
+        return document["name"]
+
+    def test_install_commands_match_the_marketplace_files(self):
+        claude, codex = self.catalog("claude_code"), self.catalog("codex")
+        for path in self.GUIDES:
+            guide = self.section(path, "SSH-Fleet quick start")
+            with self.subTest(path=path):
+                self.assertIn("/plugin marketplace add Netconnect-NCY/claude-plugins", guide)
+                for name in self.NAMES:
+                    self.assertIn(f"/plugin install {name}@{claude}", guide)
+                self.assertIn(f"codex plugin add ssh-fleet-connect@{codex}", guide)
+                for step in ("/reload-plugins", "/mcp", "Netconnect-NCY/ssh-fleet-mcp/claude-plugin"):
+                    self.assertIn(step, guide)
+
+    def test_connection_details_match_the_public_package(self):
+        servers = json.loads((ROOT / "plugins/ssh-fleet-connect/.mcp.json").read_text())["mcpServers"]
+        server = servers["ssh-fleet"]
+        for path in self.GUIDES:
+            with self.subTest(path=path):
+                guide = self.section(path, "SSH-Fleet quick start")
+                self.assertIn(server["url"], guide)
+                self.assertIn(server["oauth"]["clientId"], guide)
+
+    def test_guides_prevent_duplicates_and_define_the_check(self):
+        for path, guide in self.guides():
+            text = " ".join(guide.split())
+            with self.subTest(path=path):
+                for phrase in ("one SSH-Fleet connection", "no public directory listing", "`list_skills`",
+                               "`read_skill`", "`network-operations`", "installed", "authenticated",
+                               "actual read succeeded", "`not_tested`"):
+                    self.assertIn(phrase, text)
+
+    def test_unsafe_auth_workarounds_are_only_mentioned_to_forbid_them(self):
+        for path, guide in self.guides():
+            sentences = re.split(r"(?<=\.)\s+", " ".join(guide.split()))
+            risky = [s for s in sentences if re.search(r"bearer|client secret|dummy", s, re.IGNORECASE)]
+            with self.subTest(path=path):
+                self.assertTrue(risky)
+                for sentence in risky:
+                    self.assertRegex(sentence, r"\b(Never|Do not)\b")
+
+    def test_inventory_does_not_claim_fleet_sign_in_or_reads(self):
+        records = json.loads((ROOT / "catalog/plugin-readiness.json").read_text())["plugins"]
+        checks = {r["name"]: r["live_checks"] for r in records if r["name"] in self.NAMES}
+        self.assertEqual(set(checks), set(self.NAMES))
+        for check in checks.values():
+            self.assertEqual((check["oauth"], check["read_operation"]), ("not_tested", "not_tested"))
 
 
 if __name__ == "__main__":
