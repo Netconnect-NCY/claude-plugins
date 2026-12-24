@@ -446,9 +446,10 @@ def validate(root):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("directory", nargs="?", type=Path, help="catalog root (same as --root)")
     parser.add_argument("--root", type=Path, default=Path(__file__).resolve().parents[1])
     args = parser.parse_args()
-    errors = validate(args.root)
+    errors = validate(args.directory or args.root)
     if errors:
         for error in errors:
             print(f"ERROR: {error}")

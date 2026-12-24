@@ -4,6 +4,8 @@ import importlib.util
 import json
 import re
 import shutil
+import subprocess
+import sys
 import tempfile
 import unittest
 from pathlib import Path
@@ -374,6 +376,15 @@ class MarketplaceTests(unittest.TestCase):
         self.assertNotIn("mcpServers", manifest)
         self.assertTrue((package / ".mcp.json").is_file())
         self.assertEqual(CHECK.validate(self.root), [])
+
+
+class CheckerCommandTests(unittest.TestCase):
+    def test_root_may_be_given_as_an_argument_or_option(self):
+        script = str(ROOT / "scripts/check_marketplace.py")
+        for arguments in ([], ["."], ["--root", "."]):
+            with self.subTest(arguments=arguments):
+                result = subprocess.run([sys.executable, script, *arguments], cwd=ROOT, capture_output=True, text=True)
+                self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
 
 
 class SshFleetSetupGuideTests(unittest.TestCase):
