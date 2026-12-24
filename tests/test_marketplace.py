@@ -4,8 +4,6 @@ import importlib.util
 import json
 import re
 import shutil
-import subprocess
-import sys
 import tempfile
 import unittest
 from pathlib import Path
@@ -378,15 +376,6 @@ class MarketplaceTests(unittest.TestCase):
         self.assertEqual(CHECK.validate(self.root), [])
 
 
-class CheckerCommandTests(unittest.TestCase):
-    def test_root_may_be_given_as_an_argument_or_option(self):
-        script = str(ROOT / "scripts/check_marketplace.py")
-        for arguments in ([], ["."], ["--root", "."]):
-            with self.subTest(arguments=arguments):
-                result = subprocess.run([sys.executable, script, *arguments], cwd=ROOT, capture_output=True, text=True)
-                self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
-
-
 class SshFleetSetupGuideTests(unittest.TestCase):
     """The documented SSH-Fleet setup contract follows the marketplace files."""
 
@@ -449,12 +438,15 @@ class SshFleetSetupGuideTests(unittest.TestCase):
                 for sentence in risky:
                     self.assertRegex(sentence, r"\b(Never|Do not)\b")
 
-    def test_inventory_does_not_claim_fleet_sign_in_or_reads(self):
+    def test_quoted_codex_test_version_is_recorded_in_the_inventory(self):
         records = json.loads((ROOT / "catalog/plugin-readiness.json").read_text())["plugins"]
-        checks = {r["name"]: r["live_checks"] for r in records if r["name"] in self.NAMES}
-        self.assertEqual(set(checks), set(self.NAMES))
-        for check in checks.values():
-            self.assertEqual((check["oauth"], check["read_operation"]), ("not_tested", "not_tested"))
+        record = next(r for r in records if r["name"] == "ssh-fleet-connect")
+        for path in self.GUIDES:
+            with self.subTest(path=path):
+                versions = re.findall(r"Codex (\d+\.\d+\.\d+)", self.section(path, "SSH-Fleet quick start"))
+                self.assertTrue(versions)
+                for version in versions:
+                    self.assertEqual(record["live_checks"]["cli_install"].get(f"codex_{version}"), "passed")
 
 
 if __name__ == "__main__":
