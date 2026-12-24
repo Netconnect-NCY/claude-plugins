@@ -8,7 +8,7 @@ account. If you already have a working connection to that service, reuse it.
 | Get help picking and connecting services | [NetConnect Setup](plugins/netconnect/README.md) (`netconnect`) | The guide opens in your AI client. It has no service sign-in of its own. |
 | Find tickets, projects and reports | [Sunday](plugins/sunday/README.md) (`sunday`) | A Sunday account with access to your work. |
 | Work with coding projects | [Swarm2](plugins/swarm2/README.md) (`swarm2`). [Quick start below](#swarm2-quick-start) | A Swarm2 account and access to your project. |
-| Use the Fleet connection | [SSH-Fleet Connect](plugins/ssh-fleet-connect/README.md) (`ssh-fleet-connect`) | A Fleet role. The package source is public. |
+| Use the Fleet connection | [SSH-Fleet Connect](plugins/ssh-fleet-connect/README.md) (`ssh-fleet-connect`) | A Fleet role. The package source is public. [Quick start below](#ssh-fleet-quick-start). |
 | Use Fleet with engineering skills and Claude hooks | [SSH-Fleet](https://github.com/Netconnect-NCY/ssh-fleet-plugin) (`ssh-fleet`) | GitHub read access to the private package and a Fleet role. Choose one Fleet package per client. |
 | Follow project delivery checkpoints | [Golden Path](https://github.com/Netconnect-NCY/golden-path) (`golden-path`) | GitHub read access to the private package. It has no bundled service sign-in. |
 | Inspect Odoo records and reports | [NetConnect Odoo](plugins/odoo/README.md) (`odoo`) | Your NetConnect SSO account and access to the intended Odoo company. |
@@ -148,6 +148,79 @@ with the public OAuth client `swarm2-mcp` where the client supports it.
 `swarm_projects`. More client details are in the
 [Swarm2 package guide](plugins/swarm2/README.md).
 
+## SSH-Fleet quick start
+
+Keep one SSH-Fleet connection per client. Install either `ssh-fleet-connect` or
+`ssh-fleet`, never both, and if a connector for
+`https://mcp.ssh-fleet.netconnect.ro/mcp/` already works, reuse it.
+
+| Package | What you get | Access needed before install |
+| --- | --- | --- |
+| `ssh-fleet-connect` | The connection only, from this public repository | No access to the private GitHub package; a Fleet role to use the service |
+| `ssh-fleet` | The engineering plugin with Claude Code hooks | GitHub read access to the private package and a Fleet role |
+
+The engineering plugin is maintained in
+`Netconnect-NCY/ssh-fleet-mcp/claude-plugin`.
+
+**Claude Code.** Run these inside Claude Code, with **one** of the two install
+commands. Then in `/mcp`, select SSH-Fleet and log in with your own SSO.
+
+```text
+/plugin marketplace add Netconnect-NCY/claude-plugins
+/plugin install ssh-fleet-connect@netconnect
+/reload-plugins
+/mcp
+```
+
+For the engineering plugin, replace the second command with:
+
+```text
+/plugin install ssh-fleet@netconnect
+```
+
+**Claude Desktop / Cowork.** Install from the marketplace, then click
+**Connect** ([desktop steps](plugins/ssh-fleet-connect/README.md#install-in-claude-desktop)). Where your client supports a custom connector instead, use
+`https://mcp.ssh-fleet.netconnect.ro/mcp/` with the public PKCE client ID
+`ssh-fleet-cli`.
+
+**Codex.** The native marketplace alias is `netconnect-claude-plugins`. The
+inventory records a CLI install test on Codex 0.172.0 only; it does not cover
+sign-in, reads or other versions.
+
+```bash
+codex plugin marketplace add Netconnect-NCY/claude-plugins
+codex plugin add ssh-fleet-connect@netconnect-claude-plugins
+codex mcp list
+codex mcp login <server-name>
+```
+
+Use the server name that `codex mcp list` shows.
+
+**ChatGPT web and desktop.** Use a private or workspace connection. Importing
+the marketplace and making the entry available is a separate workspace admin
+step. There is no public directory listing, and a desktop or CLI install does
+not set up ChatGPT web.
+
+**Sign in** with your own account through the client's supported OAuth flow.
+Never work around a failed sign-in with a dummy OAuth client secret or a
+long-lived bearer token.
+
+**Setup prompt.** Paste this into your client:
+
+```text
+Help me set up SSH-Fleet in this client. Reuse any existing connection, let me sign in with my own account, then verify it with list_skills, read_skill for network-operations and one small permitted read. Do not scan the fleet. Report installed, authenticated, actual read succeeded and not_tested separately.
+```
+
+### Verify the connection
+
+1. Identify the client you are actually using.
+2. Confirm the authorized identity, role and capabilities that the service
+   reports. If it does not report one, record it as unverified.
+3. Run `list_skills`, then `read_skill` for `network-operations`.
+4. Run one safe, bounded read that your role permits. Do not scan the fleet.
+5. Report each result separately: installed, authenticated, actual read
+   succeeded, and `not_tested` for anything you did not perform.
+
 ## Check the connection
 
 Start a fresh chat with the plugin enabled and try one small read.
@@ -157,7 +230,7 @@ Start a fresh chat with the plugin enabled and try one small read.
 | Sunday | Ask “Who am I in Sunday?” using the `get_me` tool. |
 | Odoo | Ask “Check my Odoo identity, active company and read-only status” using `agent_context_bootstrap`. |
 | Swarm2 | Ask “What can my current Swarm2 account do?” using `swarm_capabilities`. |
-| SSH-Fleet | Ask for your Fleet identity or available capabilities. |
+| SSH-Fleet | Follow [Verify the connection](#verify-the-connection). |
 | Golden Path | Ask the client to load the Golden Path skill and show its starting checkpoint. |
 
 | If you see… | Try… |
