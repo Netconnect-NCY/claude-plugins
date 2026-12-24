@@ -35,7 +35,7 @@ For source/PR inspection, use [review and publication](review-publication.md).
 
 ### Draft and save
 
-Read/search code and run read-only commands or tests locally. Draft outside the repository if needed. Read `swarm_plan_get({repo})`, then send the plan with `swarm_plan_propose`; on a server without these tools, the legacy `swarm_plan_save` stores a revision (also filed as a pending plan revision). For server-generated block planning use [submission](submission.md).
+Read/search code and run read-only commands or tests locally. Draft outside the repository if needed. Read `swarm_plan_get({repo})`, then send the plan with `swarm_plan_propose`; on a server without these tools, the legacy `swarm_plan_save` stores a revision (also filed as a pending plan revision). For server-generated block planning use [submission](submission.md). Before presenting the plan and again before submitting it, apply the [overlap decision](submission.md#overlap-decision).
 
 - `swarm_plan_propose({ repo, base_version, changes })` (developer and up) files a pending revision. An owner or maintainer proposing from a client with confirmation prompts is asked Yes/No at once; otherwise it stays pending until approved or rejected on its `approval_url`. A pending revision is not approval; never claim one.
 

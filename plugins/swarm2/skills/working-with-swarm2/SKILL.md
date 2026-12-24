@@ -26,7 +26,7 @@ Pick the narrowest route first. A read-only question never forces a new job, app
 Keep no working notes in local files (LEDGER.md, TODO, scratch). A client switch (Claude Code, Codex, Antigravity, web) must lose nothing.
 
 1. **Session start, before any work (a read-only answer needs only the reads):** call `swarm_open_project`, read the latest project checkpoint (open `next_actions`, open questions, watched PRs/CI, pending deploys) and continue from it. Also read the other live sessions and their plans/claims in the attach result; warn the user about overlaps, and do not act on a plan or next action held by another live session unless the user explicitly asks to take over.
-2. **Write immediately:** every owner decision, commitment, follow-up, watched PR/CI run and pending deploy goes to Swarm2 at once: `swarm_checkpoint` project-level `next_actions` / `open_questions`, `swarm_task_submit` for work, `swarm_memory_propose` with type `decision` for decisions. Never only in a local file, chat or TODO.
+2. **Write immediately:** every owner decision, commitment, follow-up, watched PR/CI run and pending deploy goes to Swarm2 at once: `swarm_checkpoint` project-level `next_actions` / `open_questions`, `swarm_task_submit` for work (`swarm_idea_save` when it should wait), `swarm_memory_propose` with type `decision` for decisions. Never only in a local file, chat or TODO.
 3. **Before ending a turn that changed state, and before any long wait,** save a project `swarm_checkpoint` that another client can resume from.
 4. **Merge and deploy evidence goes through Swarm2 tools, not local CLIs:** full CI with `swarm_ci_run`; `swarm_merge_record` only RECORDS a pull request a human already merged on GitHub (it never merges); `swarm_deploy_request` requests deploys. Production needs the human owner's explicit approval (web page, confirmation prompt, or `swarm_deploy_approval_review` then `swarm_deploy_approve` when current discovery advertises them).
 
@@ -35,7 +35,7 @@ Keep no working notes in local files (LEDGER.md, TODO, scratch). A client switch
 - [ ] Open `next_actions` and open questions are in the latest project checkpoint.
 - [ ] Decisions are `swarm_memory_propose` type `decision` records.
 - [ ] Watched PRs/CI runs and pending deploys are named in the checkpoint.
-- [ ] Follow-up work has a `run_id` from `swarm_task_submit`.
+- [ ] Follow-up work has a `run_id` from `swarm_task_submit`, or an `idea_id` from `swarm_idea_save` when it waits.
 - [ ] Nothing exists only in a local file, chat or TODO.
 
 ## Choose a procedure
@@ -76,11 +76,13 @@ A task's priority is `normal` (default), `urgent` or `background`. Background pr
 
 ## Capture every commitment immediately
 
-**Swarm2 is the durable memory of all work.** Immediately record each actionable follow-up, deferred fix or promise to do something later/after X with `swarm_task_submit`; keep its returned `run_id`. Path overlap is a queue, not a reason to postpone submission. Never claim "queued" without a successful durable response. Check existing work first and reuse its ID rather than duplicate it.
+**Swarm2 is the durable memory of all work.** Immediately record each actionable follow-up, deferred fix or promise to do something later/after X with `swarm_task_submit`; keep its returned `run_id`. Path overlap alone is a queue: submit when the purpose differs and the scope stays valid. The exception is active work that can change what the new work should contain (next paragraph). Never claim "queued" without a successful durable response. Check existing work first and reuse its ID rather than duplicate it.
+
+**Understand active work first.** Check twice, before presenting a plan and again right before submitting it: recent owner decisions, active and waiting runs, running plans and saved ideas. For every item on the same files or problem, read its goal or scope, not only its paths; when a goal cannot be read, say so and do not guess. Pick one outcome from the [overlap decision](references/submission.md#overlap-decision) and tell the user which and why. If active work can change what the plan should contain, recommend waiting: save the remaining scope with `swarm_idea_save` and conditions naming the runs or PRs (that is the capture), and say that nothing was submitted. The user decides; follow an explicit "submit now". An urgent fix is not delayed, but still report the overlap. Wait only for a named, concrete dependency.
 
 Ideas not ready yet go to `swarm_idea_save`; plan items with status:"proposed" are for planned work. To record one, load `swarm_plan_get({repo})`, then use the existing project-plan item API: `swarm_plan_propose({repo,base_version,changes:{items:[{title,notes,status:"proposed"}]}})`. Keep the returned `revision_id` while pending; after approval reload the plan and retain the item's actual `id` (use `plan_item_id` when submitting its implementation). A proposed item is not authorization. Work outside the current authorization must stay a proposal until approved; do not submit an executable run just to capture it. Plan-only restrictions and all existing approval boundaries still apply.
 
-**No local-only list:** chat notes, private TODOs, scratch files and checkpoint `next_actions` do not replace task or project-plan item IDs. Nothing queued disappears silently: retain its ID, outcome and explicit reason for cancellation, rejection or deferral. If APIs are unavailable or a write is refused, report that the commitment is NOT captured and why; never invent an ID or work around access controls.
+**No local-only list:** chat notes, private TODOs, scratch files and checkpoint `next_actions` do not replace task, idea or project-plan item IDs. Nothing queued disappears silently: retain its ID, outcome and explicit reason for cancellation, rejection or deferral. If APIs are unavailable or a write is refused, report that the commitment is NOT captured and why; never invent an ID or work around access controls.
 
 Before a session or long task ends, list every commitment and confirm its durable Swarm2 ID (or pending proposal revision and approval status). A checkpoint should reference those records, not become a second queue.
 

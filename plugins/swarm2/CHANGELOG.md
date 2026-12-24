@@ -1,6 +1,6 @@
 # Changelog
 
-## 0.6.402
+## 0.6.403
 
 - The pane shows a run's open agent questions under AGENT ASKS in NEEDS YOU and marks the run row, when the server's feed carries them; older servers show nothing new, and answers still go only through `swarm_run_reply` with the user's explicit reply.
 - Adds the AI working contract (exact-path plan format, acceptance per area, supervision loop, recovery playbook by failure code) as `docs/AI-WORKING-CONTRACT.md`; the packaged skill picks it up once the canonical `skills/working-with-swarm2/` tree carries it.
@@ -37,6 +37,7 @@
 - The Swarm2 pane now shows the merge sub-steps of a run while it is merging.
 - Documents the merge train's load-aware batching (adaptive settings, busy cap and window, grouping rules), its `swarm2_train_*` metrics and the merge-train Grafana dashboard in `docs/TRAIN.md` and `docs/OBSERVABILITY.md`.
 - Finished but unmerged work is never discarded silently: cancel parks it (`parked_work`), resume keeps it, and discarding is owner-only and audited.
+- The skill tells the AI to read the goals of active work, not only its paths, before presenting a plan and again before submitting it, and to recommend waiting (scope saved with `swarm_idea_save`) when that work can change the plan; the user decides and urgent fixes are not delayed.
 - The pane shows Antigravity usage as attempts (24 h and 7 d), never a percent or remaining quota, for unmeasured accounts and next to the cooldown of cooling accounts.
 - Two new pane sections, ORCHESTRATOR and AI SUPERVISOR, directly after the plans, show each agent's state in plain words
   (working now with its duration, idle, stopped with the reason, not responding), today's counts and its three newest
