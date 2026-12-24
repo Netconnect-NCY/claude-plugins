@@ -179,12 +179,13 @@ For the engineering plugin, replace the second command with:
 ```
 
 **Claude Desktop / Cowork.** Install from the marketplace, then click
-**Connect** ([desktop steps](plugins/ssh-fleet-connect/README.md#install-in-claude-desktop)). Where your client supports a custom connector instead, use
+**Connect** ([desktop steps](plugins/ssh-fleet-connect/README.md#install-in-claude-desktop)). Where
+your client supports a custom connector instead, you can try
 `https://mcp.ssh-fleet.netconnect.ro/mcp/` with the public PKCE client ID
-`ssh-fleet-cli`.
+`ssh-fleet-cli`; sign-in through that route is not verified here.
 
 **Codex.** The native marketplace alias is `netconnect-claude-plugins`. The
-inventory records a CLI install test on Codex 0.172.0 only; it does not cover
+[readiness inventory](catalog/plugin-readiness.json) records a CLI install test on Codex 0.172.0 only; it does not cover
 sign-in, reads or other versions.
 
 ```bash
@@ -196,7 +197,8 @@ codex mcp login <server-name>
 
 Use the server name that `codex mcp list` shows.
 
-**ChatGPT web and desktop.** Use a private or workspace connection. Importing
+**ChatGPT web and desktop.** Use a private or workspace connection where your
+workspace supports it, and sign in with your own account. Importing
 the marketplace and making the entry available is a separate workspace admin
 step. There is no public directory listing, and a desktop or CLI install does
 not set up ChatGPT web.
@@ -208,7 +210,7 @@ long-lived bearer token.
 **Setup prompt.** Paste this into your client:
 
 ```text
-Help me set up SSH-Fleet in this client. Reuse any existing connection, let me sign in with my own account, then verify it with list_skills, read_skill for network-operations and one small permitted read. Do not scan the fleet. Report installed, authenticated, actual read succeeded and not_tested separately.
+Help me set up SSH-Fleet in this client. Reuse any existing connection, let me sign in with my own account, then tell me which client, identity, role and capabilities you can confirm, and verify it with list_skills, read_skill for network-operations and one small permitted read. Do not scan the fleet. Report installed, authenticated, actual read succeeded and not_tested separately.
 ```
 
 ### Verify the connection

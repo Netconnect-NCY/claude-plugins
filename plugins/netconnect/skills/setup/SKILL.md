@@ -86,6 +86,24 @@ limit: report the denied operation and use an advertised access-request route
 only when the user asks for it. Do not change roles, OAuth clients, organization
 policy or global tool visibility as an onboarding repair.
 
+## 5. Show the result and the next action
+
+Return a short table for the selected services using observed evidence:
+
+| Service | Installed or available here | Sign-in and acting identity | Verified read | Next action |
+| --- | --- | --- | --- | --- |
+
+Use `unknown`, `needs sign-in`, `access denied`, or `not available in this client`
+when applicable. Name the actual check and keep its result scoped to the tested
+account, resource and operation. Do not describe all service rights as verified
+because one read succeeded.
+
+Load each service's relevant skill when the host supports it. If a skill is not
+available, use the service's current advertised documentation and state the
+limitation. Do not promise that installation or sign-in in one AI client has
+updated another client. Keep account identifiers and returned operational data
+in the private conversation; never copy them into this public package.
+
 ## SSH-Fleet setup and verification
 
 Apply this only when the user wants SSH-Fleet.
@@ -107,21 +125,3 @@ Apply this only when the user wants SSH-Fleet.
   scanning.
 - Report separately: installed, authenticated, actual read succeeded, and
   `not_tested` for anything not performed.
-
-## 5. Show the result and the next action
-
-Return a short table for the selected services using observed evidence:
-
-| Service | Installed or available here | Sign-in and acting identity | Verified read | Next action |
-| --- | --- | --- | --- | --- |
-
-Use `unknown`, `needs sign-in`, `access denied`, or `not available in this client`
-when applicable. Name the actual check and keep its result scoped to the tested
-account, resource and operation. Do not describe all service rights as verified
-because one read succeeded.
-
-Load each service's relevant skill when the host supports it. If a skill is not
-available, use the service's current advertised documentation and state the
-limitation. Do not promise that installation or sign-in in one AI client has
-updated another client. Keep account identifiers and returned operational data
-in the private conversation; never copy them into this public package.
