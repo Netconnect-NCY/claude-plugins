@@ -103,3 +103,25 @@ available, use the service's current advertised documentation and state the
 limitation. Do not promise that installation or sign-in in one AI client has
 updated another client. Keep account identifiers and returned operational data
 in the private conversation; never copy them into this public package.
+
+## SSH-Fleet setup and verification
+
+Apply this only when the user wants SSH-Fleet.
+
+- Keep one SSH-Fleet connection per client: `ssh-fleet-connect` (connection
+  only, public) or `ssh-fleet` (engineering plugin with hooks; needs GitHub
+  read access to its private source). Reuse a working connector for the same
+  server instead of adding another.
+- Claude Code installs from `@netconnect`; Codex uses the alias
+  `netconnect-claude-plugins`. For ChatGPT web or desktop, use a private or
+  workspace connection; admin import and availability are a separate step.
+  There is no public directory listing.
+- The user signs in with their own account through supported OAuth. Never
+  suggest a dummy OAuth client secret or a long-lived bearer token as a
+  workaround.
+- Verify: identify the actual client; confirm the authorized identity, role and
+  capabilities the service reports; run `list_skills`, then `read_skill` for
+  `network-operations`; run one safe, bounded, permitted read, with no fleet
+  scanning.
+- Report separately: installed, authenticated, actual read succeeded, and
+  `not_tested` for anything not performed.
