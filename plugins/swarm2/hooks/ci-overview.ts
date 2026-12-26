@@ -23,6 +23,27 @@ const link = (v: unknown): string | null => {
   const s = text(v, 2048)
   return s && /^https?:\/\/\S+$/.test(s) ? s : null
 }
+/** Untrusted repository text (a PR title, a job name): escape sequences and control characters out, token shapes redacted, cut. */
+const safe = (v: unknown, max: number): string | null => {
+  if (typeof v !== 'string') return null
+  const plain = v.replace(/\u001b\[[0-?]*[ -/]*[@-~]/g, ' ').replace(/\u001b\][^\u0007\u001b]*(?:\u0007|\u001b\\)?/g, ' ')
+    .replace(/[\u0000-\u001f\u007f-\u009f\u202a-\u202e\u2066-\u2069]/g, ' ')
+    .replace(/\b(?:gh[pousr]_[A-Za-z0-9_]{20,}|github_pat_[A-Za-z0-9_]{20,}|sk-[A-Za-z0-9_-]{20,})/g, '[redacted]')
+  return plain.replace(/\s+/g, ' ').trim().slice(0, max).trim() || null
+}
+const MAX_STAGES = 12
+const STAGE_STATES = ['waiting', 'running', 'passed', 'failed', 'skipped'] as const
+/** What one stage of a GitHub run shows: counts of its jobs (skipped ones are not counted), its state and when its oldest running job started. */
+export interface CiGithubStage { label: string; total: number; done: number; failed: number; running: number; state: (typeof STAGE_STATES)[number]; started_at: string | null }
+function stage(value: unknown): CiGithubStage | null {
+  const v = record(value)
+  const label = safe(v?.label, 40)
+  const state = STAGE_STATES.find(s => s === v?.state)
+  const total = count(v?.total), done = count(v?.done), failed = count(v?.failed), running = count(v?.running)
+  if (!v || !label || !state || total === null || done === null || failed === null || running === null) return null
+  if (done > total || failed > done || running > total) return null
+  return { label, total, done, failed, running, state, started_at: time(v.started_at) }
+}
 const list = <T,>(v: unknown, one: (x: unknown) => T | null, max: number): T[] =>
   Array.isArray(v) ? v.flatMap(x => { const y = one(x); return y ? [y] : [] }).slice(0, max) : []
 const SOURCE = ['ok', 'forbidden', 'unavailable', 'error'] as const
@@ -116,7 +137,9 @@ export function parseCiOverview(value: unknown): CiOverview | null {
         const pr = count(x.pr_number)
         return { repo, ref: text(x.ref, 120) ?? '', pr_number: pr && pr > 0 ? pr : null, head, suite: x.suite === 'quick' ? 'quick' as const : 'full' as const,
           state: x.state === 'running' ? 'running' as const : 'queued' as const, queued_at: queued, started_at: time(x.started_at),
-          checked_at: time(x.checked_at), url: link(x.url), read_error: text(x.read_error, 200), detail: text(x.detail, 200) }
+          checked_at: time(x.checked_at), url: link(x.url), read_error: text(x.read_error, 200), detail: text(x.detail, 200),
+          // additive (an older server omits both): the PR's title and what the run tests, each parsed again
+          title: safe(x.title, 120), stages: Array.isArray(x.stages) ? list(x.stages, stage, MAX_STAGES) : null }
       }, MAX_JOBS),
       more: count(gh?.more) ?? 0,
     },
@@ -206,13 +229,24 @@ export function ciStatsText(s: CiOverviewStats): string {
 export function ciGithubText(ov: CiOverview, now = Date.now()): string {
   const g = ov.github
   const oldest = g.jobs.filter(j => j.state === 'queued').map(j => Date.parse(j.queued_at)).sort((a, b) => a - b)[0]
-  return `GitHub CI (dispatched by Swarm2; runners not controlled): ${g.queued} queued${oldest !== undefined ? ` ${elapsed(now - oldest)}` : ''} · ${g.running} running`
+  const prs = testedPrs(g.jobs)
+  const testing = prs.length ? ` · testing ${prs.slice(0, MAX_TESTED).map(n => `#${n}`).join(', ')}${prs.length > MAX_TESTED ? ` +${prs.length - MAX_TESTED}` : ''}` : ''
+  return `GitHub CI (dispatched by Swarm2; runners not controlled): ${g.queued} queued${oldest !== undefined ? ` ${elapsed(now - oldest)}` : ''} · ${g.running} running${testing}`
+}
+const MAX_TESTED = 3
+/** The PRs of the listed runs whose title or stages the server sent (a newer server), each once, in the feed's order. */
+function testedPrs(jobs: readonly CiOverview['github']['jobs'][number][]): number[] {
+  const out: number[] = []
+  for (const j of jobs as readonly CiGithubJob[]) {
+    if (j.pr_number && (j.title || j.stages?.length) && !out.includes(j.pr_number)) out.push(j.pr_number)
+  }
+  return out
 }
 
 /** A read older than this shows its age and reason; a fresher one shows none (src/ci/github-run-state.ts READ_STALE_AFTER_MS). */
 const READ_STALE_AFTER_MS = 5 * 60_000
 /** A dispatched GitHub run as parsed here: the feed's fields plus the read failure and the job-derived state (older servers omit both). */
-export type CiGithubJob = CiOverview['github']['jobs'][number] & { read_error?: string | null; detail?: string | null }
+export type CiGithubJob = CiOverview['github']['jobs'][number] & { read_error?: string | null; detail?: string | null; title?: string | null; stages?: CiGithubStage[] | null }
 
 /**
  * One dispatched GitHub run: "swarm2-mcp #561 a1b2c3d running 23/24 jobs 4m", or with a read older than five minutes
@@ -223,7 +257,28 @@ export function ciGithubJobText(j: CiGithubJob, now = Date.now()): string {
   const reason = j.read_error ? ` (${j.read_error})` : ''
   const age = j.checked_at ? now - Date.parse(j.checked_at) : null
   const read = age === null ? ` · not read back yet${reason}` : age > READ_STALE_AFTER_MS ? ` · read ${elapsed(age)} ago${reason}` : ''
-  return `${short(j.repo)} ${j.pr_number ? `#${j.pr_number}` : j.ref} ${j.head} ${j.detail ?? j.state} ${elapsed(now - Date.parse(since))}${read}`
+  // a title (newer servers) comes after the head, with the suite before the state: swarm2-mcp #12 92555e8 "Fix the pool" full suite · running 23/27 jobs 10m
+  const title = j.title ? ` "${j.title}" ${j.suite} suite ·` : ''
+  return `${short(j.repo)} ${j.pr_number ? `#${j.pr_number}` : j.ref} ${j.head}${title} ${j.detail ?? j.state} ${elapsed(now - Date.parse(since))}${read}`
+}
+
+/**
+ * What the run tests, one entry per stage in GitHub's order: "typecheck ✓ · tests 16/16 ✓ · secret scan ✓ · worker image running 4m ·
+ * end-to-end waiting"; a failed stage shows ✗ and its count at once ("tests 14/16 ✗1"). null when the server sent no stages.
+ */
+export function ciGithubStagesText(j: CiGithubJob, now = Date.now()): string | null {
+  if (!j.stages?.length) return null
+  return j.stages.map(s => {
+    const n = s.total > 1 ? ` ${s.done}/${s.total}` : ''
+    const since = s.started_at ? Date.parse(s.started_at) : NaN
+    switch (s.state) {
+      case 'passed': return `${s.label}${n} ✓`
+      case 'failed': return `${s.label}${n} ✗${s.failed}`
+      case 'running': return `${s.label}${n} running${Number.isNaN(since) ? '' : ` ${elapsed(now - since)}`}`
+      case 'skipped': return `${s.label} skipped`
+      default: return `${s.label} waiting`
+    }
+  }).join(' · ')
 }
 
 const usageText = (t: CiPodTotals) => {

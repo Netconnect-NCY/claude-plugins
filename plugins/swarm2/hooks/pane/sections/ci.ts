@@ -1,7 +1,8 @@
 // CI: the verifier pods and their jobs (foldable), the GitHub dispatches and the resources of the pods.
-import { ciGithubJobText, ciGithubText, ciHeaderText, ciJobResourcesText, ciJobText, ciResourcesText, ciStatsText } from '../../ci-overview'
+import type { CiGithubJob } from '../../ci-overview'
+import { ciGithubJobText, ciGithubStagesText, ciGithubText, ciHeaderText, ciJobResourcesText, ciJobText, ciResourcesText, ciStatsText } from '../../ci-overview'
 import { STATES } from '../legend'
-import { span, within, type Entry, type Line } from '../line'
+import { rowsOf, span, within, type Entry, type Line } from '../line'
 import type { PaneInput } from '../input'
 
 /** The CI section from the control feed's ci_overview; folded, it is its two summary lines. Nothing without one. */
@@ -30,11 +31,22 @@ export function ci(d: PaneInput, rows = Infinity): Line[] {
     entries.push({ lines: [{ spans: [span('  no verifier CI jobs running or queued', { dim: true })] }], rank: 1 })
   }
   entries.push({ lines: [{ spans: [span(`  ${ciStatsText(ov.verifier.last_24h)}`, { dim: true })] }], rank: 1 })
-  const githubJobs: Entry[] = ov.github.jobs.map(j => ({ lines: [{ spans: [span(`  ▸ ${ciGithubJobText(j, d.now)}${j.url ? ` ${j.url}` : ''}`, { dim: true })] }] }))
+  const rowOf = (j: CiGithubJob): Line => ({ spans: [span(`  ▸ ${ciGithubJobText(j, d.now)}${j.url ? ` ${j.url}` : ''}`, { dim: true })] })
+  const githubJobs: Entry[] = ov.github.jobs.map(j => ({ lines: [rowOf(j)] }))
   // what is left after the heading, the GitHub summary and the resources: a third of it to the GitHub jobs, the rest to the verifier's
   const room = rows - 2 - tail.length
   const githubWanted = githubJobs.length + (ov.github.more > 0 ? 1 : 0)
   const githubRoom = githubWanted === 0 ? 0 : Number.isFinite(room) ? Math.min(githubJobs.length + 1, Math.max(1, Math.floor(room / 3))) : Infinity
+  // The stages line of a run comes second, only where the GitHub rows' room has rows to spare after every run's own row (and the
+  // "+N more" line): it is the first thing dropped, so the verifier's rows never lose room to it.
+  let spare = githubRoom - githubJobs.reduce((n, e) => n + rowsOf(e.lines[0]!, d.cols), 0) - (ov.github.more > 0 ? 1 : 0)
+  ov.github.jobs.forEach((j, i) => {
+    const stages = ciGithubStagesText(j, d.now)
+    const extra: Line = { spans: [span(`      ${stages}`, { dim: true, color: (j as CiGithubJob).stages?.some(s => s.state === 'failed') ? STATES.failed.tone : undefined })] }
+    if (!stages || rowsOf(extra, d.cols) > spare) return
+    spare -= rowsOf(extra, d.cols)
+    githubJobs[i]!.lines.push(extra)
+  })
   return [
     head,
     ...within(entries, Number.isFinite(room) ? Math.max(1, room - githubRoom) : Infinity, d.cols),

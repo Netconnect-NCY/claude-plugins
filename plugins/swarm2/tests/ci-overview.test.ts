@@ -1,6 +1,9 @@
 import { expect, test } from 'claude-code/testing'
 
-import { ciGithubJobText, ciGithubText, ciHeaderText, ciJobResourcesText, ciJobText, ciResourcesText, ciStatsText, clusterCpuPressure, cpu, gib, parseCiOverview } from '../hooks/ci-overview'
+import { ciGithubJobText, ciGithubStagesText, ciGithubText, ciHeaderText, ciJobResourcesText, ciJobText, ciResourcesText, ciStatsText, clusterCpuPressure, cpu, gib, parseCiOverview, type CiGithubJob } from '../hooks/ci-overview'
+import { flat } from '../hooks/pane/line'
+import { ci } from '../hooks/pane/sections/ci'
+import { feedOf, inputOf, iso, texts } from './support/pane-fixtures'
 
 const NOW = Date.parse('2026-11-29T12:00:00.000Z')
 const ago = (s: number) => new Date(NOW - s * 1000).toISOString()
@@ -100,4 +103,116 @@ test('no throttling reads as the pod\'s own limit; node CPU pressure is one segm
 test('units: CPU with one decimal, memory in GiB or MiB', () => {
   expect([cpu(46.21), cpu(212), cpu(0.25)]).toEqual(['46.2 CPU', '212 CPU', '0.3 CPU'])
   expect([gib(61 * GiB), gib(3.14 * GiB), gib(512 * 2 ** 20), gib(920 * GiB)]).toEqual(['61 GiB', '3.1 GiB', '512 MiB', '920 GiB'])
+})
+
+// ---- what each run tests ---------------------------------------------------------------------------------------------------------
+
+const stage = (label: string, state: string, over: Record<string, unknown> = {}) =>
+  ({ label, total: 1, done: state === 'passed' ? 1 : 0, failed: 0, running: state === 'running' ? 1 : 0, state, started_at: null, ...over })
+const STAGES = [stage('typecheck', 'passed'), stage('tests', 'passed', { total: 16, done: 16 }), stage('secret scan', 'passed'),
+  stage('worker image', 'running', { started_at: ago(240) }), stage('end-to-end', 'waiting', { total: 3 })]
+const ghJob = (over: Record<string, unknown> = {}) => ({ repo: 'Netconnect-NCY/swarm2-mcp', ref: 'feat/x', pr_number: 12, head: '92555e8', suite: 'full', state: 'running',
+  queued_at: ago(900), started_at: ago(600), checked_at: ago(30), url: 'https://github.com/acme/app/actions/runs/1', read_error: null, detail: 'running 23/27 jobs',
+  title: 'Merge train and database pool fixes', stages: STAGES, ...over })
+const withGithub = (jobs: Record<string, unknown>[], extra: Record<string, unknown> = {}) => parseCiOverview(overview({
+  github: { controls_runners: false, runner_queue: 'not_polled', queued: 1, running: 1, jobs, more: 0, ...extra } }))!
+const one = (over: Record<string, unknown> = {}) => withGithub([ghJob(over)])
+
+test('a run with a title and stages: title and suite on its row, the stages on a second line', () => {
+  const ov = one()
+  const j = ov.github.jobs[0] as CiGithubJob
+  expect(ciGithubJobText(j, NOW)).toBe('swarm2-mcp #12 92555e8 "Merge train and database pool fixes" full suite · running 23/27 jobs 10m')
+  expect(ciGithubStagesText(j, NOW)).toBe('typecheck ✓ · tests 16/16 ✓ · secret scan ✓ · worker image running 4m · end-to-end waiting')
+})
+
+test('a failed stage shows ✗ and its count as soon as one job failed; skipped and waiting stages say so', () => {
+  const j = one({ stages: [stage('tests', 'failed', { total: 16, done: 14, failed: 1, running: 2 }), stage('typecheck', 'failed', { failed: 1, done: 1 }),
+    stage('worker image', 'skipped', { total: 0 }), stage('tests (extra)', 'running', { total: 4, done: 1, running: 2, started_at: ago(75) })] }).github.jobs[0] as CiGithubJob
+  expect(ciGithubStagesText(j, NOW)).toBe('tests 14/16 ✗1 · typecheck ✗1 · worker image skipped · tests (extra) 1/4 running 1m15s')
+})
+
+test('an older server (no title, no stages): the row and the summary line are the same as before', () => {
+  const old = withGithub([ghJob({ title: undefined, stages: undefined })])
+  const j = old.github.jobs[0] as CiGithubJob
+  expect(j.title ?? null).toBeNull()
+  expect(ciGithubJobText(j, NOW)).toBe('swarm2-mcp #12 92555e8 running 23/27 jobs 10m')
+  expect(ciGithubStagesText(j, NOW)).toBeNull()
+  expect(ciGithubText(old, NOW)).toBe('GitHub CI (dispatched by Swarm2; runners not controlled): 1 queued · 1 running')
+  // A new server whose jobs were not read yet sends null for both.
+  expect(ciGithubStagesText(one({ title: null, stages: null }).github.jobs[0] as CiGithubJob, NOW)).toBeNull()
+})
+
+test('a new server the plugin does not fully know: malformed stages are dropped one by one, never trusted', () => {
+  const j = one({ stages: [stage('ok', 'passed'), { ...stage('bad state', 'melting') }, stage('too many done', 'passed', { total: 1, done: 5 }),
+    stage('failed beyond done', 'failed', { failed: 3, done: 1, total: 4 }), { label: 7 }, 'nope', null, stage('negative', 'passed', { total: -1 }), stage('last', 'waiting')] })
+    .github.jobs[0] as CiGithubJob
+  expect(j.stages!.map(s => s.label)).toEqual(['ok', 'last'])
+  expect((one({ stages: 'tests' }).github.jobs[0] as CiGithubJob).stages).toBeNull()
+  // At most twelve stages and a title of at most 120 characters, whatever was sent.
+  const many = one({ stages: Array.from({ length: 20 }, (_, i) => stage(`s${i}`, 'waiting')), title: 'T'.repeat(500) }).github.jobs[0] as CiGithubJob
+  expect(many.stages).toHaveLength(12)
+  expect(many.title).toHaveLength(120)
+})
+
+test('hostile titles and job names: escape sequences, control characters and token shapes never reach the line', () => {
+  const token = ['ghp', 'x'.repeat(36)].join('_')
+  const evil = `\u001b[31mred\u001b[0m \u001b]0;owned\u0007${token}\u0000\u202e ${'long'.repeat(100)}`
+  const j = one({ title: evil, stages: [stage(evil, 'failed', { failed: 1, done: 1 })] }).github.jobs[0] as CiGithubJob
+  const out = `${ciGithubJobText(j, NOW)}\n${ciGithubStagesText(j, NOW)}`
+  for (const bad of ['\u001b', '\u0000', '\u0007', '\u202e', token, 'x'.repeat(36), 'owned']) expect(out).not.toContain(bad)
+  expect(out).toContain('red [redacted]')
+  expect(j.title!.length).toBeLessThanOrEqual(120)
+  expect(j.stages![0]!.label.length).toBeLessThanOrEqual(40)
+  // A title that is only escape sequences is no title.
+  expect((one({ title: '\u001b[0m\u0007' }).github.jobs[0] as CiGithubJob).title).toBeNull()
+})
+
+test('the summary line names the tested PRs: three at most, then +N, each once, only runs the server described', () => {
+  const jobs = [12, 15, 15, 17, 18, 19].map((pr, i) => ghJob({ pr_number: pr, head: `abcdef${i}`, state: i ? 'queued' : 'running' }))
+  const ov = withGithub([...jobs, ghJob({ pr_number: 99, title: undefined, stages: undefined }), ghJob({ pr_number: null })])
+  expect(ciGithubText(ov, NOW)).toBe('GitHub CI (dispatched by Swarm2; runners not controlled): 1 queued 15m · 1 running · testing #12, #15, #17 +2')
+  expect(ciGithubText(withGithub([ghJob(), ghJob({ pr_number: 15, state: 'queued' })]), NOW)).toContain('· testing #12, #15')
+})
+
+const paneOv = (jobs: Record<string, unknown>[], more = 0) => feedOf({ ci_overview: { ...overview(), github: { controls_runners: false, runner_queue: 'not_polled',
+  queued: 0, running: jobs.length, jobs, more } } as never })
+const pj = (n: number) => ghJob({ pr_number: n, head: `abcde0${n}`, queued_at: iso(900), started_at: iso(600), checked_at: iso(30) })
+
+test('the pane draws the stages under their row; with too little room the stage lines go first, the rows and the verifier rows stay as they were', () => {
+  const feed = paneOv([pj(1), pj(2)])
+  const full = texts(ci(inputOf(feed)))
+  expect(full.filter(l => l.startsWith('      typecheck ✓'))).toHaveLength(2)
+  const rowIndex = full.findIndex(l => l.startsWith('  ▸ swarm2-mcp #1 '))
+  expect(full[rowIndex + 1]).toMatch(/^ {6}typecheck ✓ · tests 16\/16 ✓ /)
+  // Without stages (an older server) the same feed is drawn with exactly the rows and no second lines.
+  const old = paneOv([pj(1), pj(2)].map(j => ({ ...j, title: undefined, stages: undefined })))
+  const oldOut = ci(inputOf(old), 9)
+  expect(texts(oldOut).some(l => l.includes('typecheck'))).toBe(false)
+  for (const rows of [Infinity, 30, 12, 9, 7, 5, 4, 3, 2, 1, 0]) {
+    const withStages = ci(inputOf(feed), rows), without = ci(inputOf(old), rows)
+    // never more lines than without stages (when that is within budget), and never fewer verifier rows or GitHub rows than before
+    if (rows <= 9) expect(withStages.length).toBeLessThanOrEqual(without.length)
+    const verifier = (ls: typeof withStages) => texts(ls).filter(l => /^ {2}[▸⠋] (svc|odoo|swarm2-mcp #561)|^ {2}24h:/.test(l)).length
+    expect(verifier(withStages)).toBe(verifier(without))
+    const rowsOnly = (ls: typeof withStages) => texts(ls).filter(l => l.startsWith('  ▸ swarm2-mcp #')).length
+    expect(rowsOnly(withStages)).toBe(rowsOnly(without))
+    expect(texts(withStages).some(l => l.startsWith('GitHub CI'))).toBe(true)
+  }
+  // Just enough room for the rows: no stage line; a little more: the first run's stages only; unbounded: both.
+  const stageLines = (rows: number) => texts(ci(inputOf(feed), rows)).filter(l => l.startsWith('      typecheck')).length
+  expect([stageLines(9), stageLines(12), stageLines(Infinity)]).toEqual([0, 1, 2])
+})
+
+test('a failed stage makes its line red; a stage line is never wrapped past the row budget', () => {
+  const failing = paneOv([ghJob({ stages: [stage('tests', 'failed', { total: 16, done: 14, failed: 1 })] })])
+  const line = ci(inputOf(failing)).find(l => flat(l).trim().startsWith('tests 14/16'))!
+  expect(flat(line)).toBe('      tests 14/16 ✗1')
+  expect(line.spans[0]!.color).toBeDefined()
+  expect(line.wrap).toBeFalsy()
+})
+
+test('the folded section carries the tested PRs on its summary line', () => {
+  const folded = texts(ci(inputOf(paneOv([pj(1), pj(2), pj(3), pj(4), pj(5)]), { ciFolded: true })))
+  expect(folded[0]).toMatch(/^▸ CI/)
+  expect(folded[1]).toBe('GitHub CI (dispatched by Swarm2; runners not controlled): 0 queued · 5 running · testing #1, #2, #3 +2')
 })
